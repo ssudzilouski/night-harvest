@@ -205,6 +205,9 @@ kbd{display:inline-block;min-width:20px;font:800 12px/1 var(--body);padding:4px 
 /* developer mode */
 .ibtn.devon{background:linear-gradient(180deg,#ffc35a,#e07a14);box-shadow:inset 0 3px 0 rgba(255,255,255,.25),0 4px 0 var(--edge),0 0 16px rgba(255,160,40,.55)}
 #devBtn{width:auto;padding:0 10px;font:900 14px/1 var(--body);letter-spacing:.04em;color:#2a1405;text-shadow:none;background:linear-gradient(180deg,#ffc35a,#e07a14)}
+#abBtn{width:auto;min-width:35px;padding:0 9px;font:900 15px/1 var(--body);color:#06231d;text-shadow:none;background:linear-gradient(180deg,#a6f5df,#27a88f)}
+.abhint{margin:0 0 10px;font:700 13px/1.35 var(--body);color:var(--ink2)}
+#abInfo{position:absolute;left:8px;top:96px;z-index:5;font:800 12px/1.3 var(--body);color:#fff3dc;background:rgba(12,9,17,.72);padding:4px 8px;border-radius:8px;pointer-events:none;max-width:calc(100vw - 16px)}
 .devnote{display:inline-block;margin:10px 0 2px;padding:7px 12px;border:2px solid #e07a14;border-radius:11px;background:rgba(22,12,6,.86);font:800 13px/1.35 var(--body);color:#ffc35a;text-shadow:0 2px 0 rgba(0,0,0,.6)}
 .plate.dev{border-color:#e07a14;box-shadow:0 6px 0 var(--edge),0 0 0 2px rgba(255,160,40,.35)}
 .plate.dev .ptitle{color:#ffc35a}
@@ -570,7 +573,7 @@ body.touch .card:hover{transform:none}
     <div id="topbar">
       <div id="lvl"><span>1</span></div>
       <div id="hpbar" class="bar"><div class="track"><i class="lag"></i><i class="fill"></i><b></b></div><span class="hpico"></span></div>
-      <div id="topr"><button class="ibtn" id="devBtn" title="Панель разработчика (Ё)" aria-label="Панель разработчика" hidden>DEV</button><button class="ibtn" id="camBtn" title="Вид камеры (V)" aria-label="Вид камеры"></button><button class="ibtn" id="musBtn" title="Музыка (M)" aria-label="Музыка"></button><button class="ibtn" id="sfxBtn" title="Звуки (N)" aria-label="Звуки"></button><button class="ibtn" id="pauseBtn" title="Пауза (Esc)" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/></svg></button></div>
+      <div id="topr"><button class="ibtn" id="abBtn" title="Сравнение A/B (B)" aria-label="Сравнение A/B" hidden>A</button><button class="ibtn" id="devBtn" title="Панель разработчика (Ё)" aria-label="Панель разработчика" hidden>DEV</button><button class="ibtn" id="camBtn" title="Вид камеры (V)" aria-label="Вид камеры"></button><button class="ibtn" id="musBtn" title="Музыка (M)" aria-label="Музыка"></button><button class="ibtn" id="sfxBtn" title="Звуки (N)" aria-label="Звуки"></button><button class="ibtn" id="pauseBtn" title="Пауза (Esc)" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.5" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/><rect x="14" y="4" width="5" height="16" rx="1.5" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/></svg></button></div>
     </div>
     <div id="subbar"><span class="cnt" id="killc"><span class="kico"></span><b id="kills">0</b></span><div id="timer">00:00</div><span class="cnt gold" id="goldc"><span class="cico"></span><b id="gold">0</b></span></div>
     <div id="bossbar" hidden><div class="bn">ХОЗЯИН КЛАДБИЩА</div><div class="track"><i></i></div></div>
@@ -835,14 +838,14 @@ if(!HEROES[save.hero]||!save.unlocked[save.hero])save.hero='digger';
 // Everything is synthesized in WebAudio, no files: sound effects with layered oscillators and filtered noise, and a
 // generative soundtrack in D harmonic minor whose layers build up with the night (calm menu, then pulse, then drums,
 // a darker mode while the boss is alive). Music and sound effects have their own volume and can be switched off.
-let outNode=null,AC=null,master=null,sfxBus=null,musBus=null,revIn=null,revMus=null,noiseBuf=null,distCurve=null;const slast={};
+let outNode=null,AC=null,master=null,sfxBus=null,musBus=null,wpnBus=null,revIn=null,revMus=null,noiseBuf=null,distCurve=null;const slast={};
 function audioInit(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{
     AC=new (window.AudioContext||window.webkitAudioContext)();
     const comp=AC.createDynamicsCompressor();comp.threshold.value=-16;comp.knee.value=10;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.25;
     master=AC.createGain();master.gain.value=.9;master.connect(comp);comp.connect(AC.destination);outNode=comp;
-    sfxBus=AC.createGain();sfxBus.connect(master);musBus=AC.createGain();musBus.gain.value=0;musBus.connect(master);
+    sfxBus=AC.createGain();sfxBus.connect(master);wpnBus=AC.createGain();wpnBus.connect(sfxBus);musBus=AC.createGain();musBus.gain.value=0;musBus.connect(master);
     const rv=AC.createConvolver(),len=Math.floor(AC.sampleRate*2.6),ib=AC.createBuffer(2,len,AC.sampleRate);
     for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);}
     rv.buffer=ib;
@@ -856,7 +859,7 @@ function audioInit(){
 }
 // music and sound effects each have an on/off switch and a volume (settings); the music ducks under menus
 function applyVolumes(){if(!AC)return;const t=AC.currentTime;
-  sfxBus.gain.setTargetAtTime(save.sfx===false?0:(SND.ok?.5:.6)*save.sfxVol,t,.03);
+  sfxBus.gain.setTargetAtTime(save.sfx===false?0:(SND.ok?.5:.6)*save.sfxVol,t,.03);wpnBus.gain.setTargetAtTime(AB('pats')?WTRIM:1,t,.03);
   musBus.gain.setTargetAtTime(save.music===false?0:(SND.ok?.85:.75)*save.musicVol*(G.state==='pause'||G.state==='levelup'||G.state==='reveal'?.4:1),t,.25);}
 const sendRev=(g,amt,to)=>{if(amt){const s=AC.createGain();s.gain.value=amt;g.connect(s);s.connect(to===musBus?revMus:revIn);}};
 // one oscillator voice: o = {to, rev, attack, filt (lowpass Hz), ft (filter type), q, sweep (filter target), dist, vib}
@@ -882,7 +885,7 @@ function nz(dur,vol,freq,o){
 const SGAP={hit:45,kill:38,soul:32,nail:55,shot:60,slash:80,zap:80,coin:55,blast:70,whoosh:80,pick:50,fire:200,glass:60,click:30,set:300};
 function sfx(n){
   if(!AC||save.mute||save.sfx===false)return;const now=performance.now();if(now-(slast[n]||0)<(SGAP[n]||40))return;slast[n]=now;
-  if(SND.ok&&SFXK[n]&&SND.clips[SFXK[n][0]]){smp(SFXK[n][0],0,SFXK[n][1],n==='soul'?1+Math.min(.45,G.combo*.012):1);return;}
+  if(SND.ok&&SFXK[n]&&SND.clips[SFXK[n][0]]){smp(SFXK[n][0],0,SFXK[n][1],n==='soul'?1+Math.min(.45,G.combo*.012):1,null,0,0,SUI.has(n)?'ui':'fx');return;}
   const v=1+(Math.random()-.5)*.12;   // a little pitch variation so repeats do not sound mechanical
   switch(n){
     case 'shot':tone(170*v,.1,'square',.13,-100,0,{filt:1600});nz(.09,.32,2600*v,{sweep:700,q:.8});nz(.025,.18,7000,{type:'highpass'});break;
@@ -920,7 +923,16 @@ function sfx(n){
 // ---------- recorded sound (v3.3) ----------
 // One scrambled pack of MP3 clips and music loops (nh-snd + index nh-sndx), decoded once the audio starts.
 // The music loops are decoded one or two at a time and dropped when not needed, to keep memory low on phones.
-const SND={ok:false,started:0,clips:{},raw:null,idx:null,trk:{},live:0};
+const SND={ok:false,started:0,clips:{},raw:null,idx:null,trk:{},live:0,dur:{}};
+// v4.0 (sound council, 30.11.2026): every audible change has an A/B switch in the dev panel; A is exactly v3.9.
+// Outside the dev mode the game always plays B. A blind test hides which variant is "1" and which is "2".
+const AB_DEF={base:1,pats:1,snare:0,spot:1,click:0,bars:0};
+const AB_T={base:'Основа',pats:'Партии',snare:'Малый'},AB_N={base:['как в 3.9','новая'],pats:['как в 3.9','новые'],snare:['на 2 и 4','только на 4']};
+let WTRIM=1.15;   // B's weapon level, matched to A by measurement (two loadouts, 30.11.2026: B was 0.6-1.75 dB quieter), so loudness does not decide the test
+function AB(k){if(!save.dev)return AB_DEF[k];const B=save.abBlind;if(B&&B.k===k)return B.cur===1?B.m:1-B.m;const a=save.ab;return a&&a[k]!==undefined?a[k]:AB_DEF[k];}
+// separate voice pools, so the crowd's hits can no longer take the weapons' places; a full pool fades out its oldest voice
+const POOLS={wpn:{max:18,v:[]},fx:{max:10,v:[]},ui:{max:6,v:[]}};
+const SUI=new Set(['level','pick','chest','fuse','card','reroll','set','click','warn','boss','dead','hurt','dash','bomb']);
 // sound name -> [clip, gain]; the bell and the lamp keep their synthesized sound
 const SFXK={shot:['gun',.8],nail:['metal',.7],blast:['boom',.9],slash:['slash',.8],whoosh:['whoosh',.6],zap:['zap',.8],fire:['fireimp',.8],
   hit:['hit',.5],kill:['kill',.6],soul:['soul',.45],coin:['coin',.6],hurt:['hurt',.9],dash:['whoosh',.6],level:['level',.9],pick:['pick',.75],
@@ -943,14 +955,18 @@ async function sndInit(){if(SND.started||!AC)return;SND.started=1;if(!sndBytes()
   await Promise.all(jobs);for(const k in SND.clips)SND.clips[k]=SND.clips[k].filter(Boolean);SND.ok=true;ambStart();music.want();}
 // a music loop: null while it decodes (music.want is called again when it is ready)
 function sndTrack(name){const t=SND.trk[name];if(t)return t.buf?t:null;const m=SND.idx&&SND.idx.music[name];if(!m||!SND.raw)return null;
-  const T=SND.trk[name]={...m,buf:null};sndDec(m.r).then(b=>{if(SND.trk[name]!==T)return;if(b){T.buf=b;music.want();}else delete SND.trk[name];});return null;}
-// play a clip: a random take, a slight random pitch, at most ~28 at once
-function smp(k,delay,gain,rate,to,pan,rev){const a=SND.clips[k];if(!a||!a.length||SND.live>28||!AC)return false;
+  const T=SND.trk[name]={...m,buf:null};sndDec(m.r).then(b=>{if(SND.trk[name]!==T)return;if(b){T.buf=b;SND.dur[name]=b.duration;music.want();}else delete SND.trk[name];});return null;}
+// play a clip: a random take, a slight random pitch. v3.9: at most ~28 at once in total; v4.0: weapons, hits and the
+// interface each have their own pool, and a full pool fades out its oldest voice instead of refusing the new one
+function smp(k,delay,gain,rate,to,pan,rev,pool){const a=SND.clips[k];if(!a||!a.length||!AC)return false;
+  const PL=AB('base')?POOLS[pool||'fx']:null;if(!PL&&SND.live>28)return false;
+  if(PL&&PL.v.length>=PL.max){const o=PL.v.shift();try{const n=AC.currentTime,v=o.g.gain;v.cancelScheduledValues(n);v.setValueAtTime(v.value,n);v.linearRampToValueAtTime(0,n+.01);o.s.stop(n+.02);}catch(e){}}
   const s=AC.createBufferSource(),g=AC.createGain();s.buffer=a[Math.floor(Math.random()*a.length)];
   s.playbackRate.value=(rate||1)*(1+(Math.random()-.5)*.08);g.gain.value=gain;s.connect(g);let out=g,p=null;
   if(pan&&AC.createStereoPanner){p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}
   out.connect(to||sfxBus);if(rev)sendRev(out,rev,to||sfxBus);
-  s.start(AC.currentTime+(delay||0));SND.live++;s.onended=()=>{SND.live--;try{g.disconnect();if(p)p.disconnect();}catch(e){}};return true;}
+  s.start(AC.currentTime+(delay||0));SND.live++;const rec={s,g};if(PL)PL.v.push(rec);
+  s.onended=()=>{SND.live--;if(PL){const i=PL.v.indexOf(rec);if(i>=0)PL.v.splice(i,1);}try{g.disconnect();if(p)p.disconnect();}catch(e){}};return true;}
 // graveyard wind under everything (a sound effect, so the Sounds switch turns it off)
 let ambSrc=null;function ambStart(){if(ambSrc||!SND.clips.amb||!SND.clips.amb.length)return;const s=AC.createBufferSource(),g=AC.createGain();
   s.buffer=SND.clips.amb[0];s.loop=true;g.gain.value=.5;s.connect(g);g.connect(sfxBus);s.start();ambSrc=s;}
@@ -961,13 +977,22 @@ const ROLE={shotgun:'kick',mine:'kick',ballista:'kick',beacon:'kick',revolver:'s
   tesla:'perc',icewand:'perc',ghost:'perc',poltergeist:'perc',dragon:'perc',rocket:'perc',battery:'perc',
   bell:'bell',knell:'bell',lantern:'pad',skulls:'pad',grinder:'pad',spotlight:'pad',carousel:'pad'};
 const RGAIN={kick:1.1,snare:1,hat:.6,perc:.85,bell:1,pad:.8};
+// v4.0 accents: the kick weapon is softer on the downbeat (the loop's own kick is there), the snare loud on the
+// backbeat and a ghost elsewhere, hats loudest between the beats, the downbeat owner at full level
+function accOf(w,role,sm,sec){if(w.own&&sm===0&&role!=='kick')return 1;
+  switch(role){case 'kick':return sm===0?.8:1;case 'snare':return sm===4||sm===12?1:.45;
+    case 'hat':return (w.lane||0)===0?(sm%2?.5:sm%4===2?1:.6):.75;case 'perc':return (w.lane||0)===2?.85:.9;default:return 1;}}
 function band(w,d,s,second){const t=AC.currentTime+d;if(w.lastV&&t-w.lastV<.09)return false;
-  const role=ROLE[w.id]||'perc',sm=((s%16)+16)%16,acc=sm===0?1.25:sm%4===0?1.05:(role==='hat'&&sm%2)?.75:.92;   // the downbeat loudest, odd hats softest
-  const lv=(.85+.05*Math.min(8,w.lvl||1))*.6*(RGAIN[role]||1)*acc;   // weapon shots sit under the music
+  const role=ROLE[w.id]||'perc',sm=((s%16)+16)%16;let acc,lf=.85+.05*Math.min(8,w.lvl||1);
+  if(!AB('pats'))acc=sm===0?1.25:sm%4===0?1.05:(role==='hat'&&sm%2)?.75:.92;   // v3.9: the downbeat loudest, odd hats softest
+  else{acc=accOf(w,role,sm,second);if(w.def.super)lf=1.25;   // a superweapon is as loud as its two parents at level 8
+    if(AB('spot')&&P.weapons.some(x=>x.spotBars>0))acc*=w.spotBars>0?1.41:.8;   // a new weapon stands out for two bars
+    if(role==='hat'&&music.tr&&music.tr.name==='m_boss')acc*=.8;}
+  const lv=lf*.6*(RGAIN[role]||1)*acc;   // weapon shots sit under the music
   // where the weapon is around the hero as the camera sees it: a shot on the left is heard on the left
   const y=(G.vk||0)>.5?(G.camYaw||0):0,rx=((w.wx||P.x)-P.x)*Math.cos(y)+((w.wz||P.z)-P.z)*Math.sin(y),pan=clamp(rx/2.4,-1,1)*.55;
-  if(!second&&(w.id==='bell'||w.id==='knell')){const f=w.id==='knell'?196:294;[1,2.76,5.4,8.93].forEach((m,i)=>tone(f*m,(w.id==='knell'?2.2:1.5)/(i+1),'sine',(w.id==='knell'?.15:.11)*lv/(i+1),0,d,{rev:.6}));w.lastV=t;return true;}
-  const L=(second?WV2:WV)[w.id];if(!L)return false;let any=false;for(const [k,g,r] of L)any=smp(k,d,g*lv,r||1,null,pan,role==='snare'?.12:0)||any;if(any)w.lastV=t;return any;}
+  if(!second&&(w.id==='bell'||w.id==='knell')){const f=w.id==='knell'?196:294;[1,2.76,5.4,8.93].forEach((m,i)=>tone(f*m,(w.id==='knell'?2.2:1.5)/(i+1),'sine',(w.id==='knell'?.15:.11)*lv/(i+1),0,d,{rev:.6,to:wpnBus}));w.lastV=t;if(window.NH&&NH.vlog)NH.vlog.push([s,w.id,0,t]);return true;}
+  const L=(second?WV2:WV)[w.id];if(!L)return false;let any=false;for(const [k,g,r] of L)any=smp(k,d,g*lv,r||1,wpnBus,pan,role==='snare'?.12:0,'wpn')||any;if(any){w.lastV=t;if(window.NH&&NH.vlog)NH.vlog.push([s,w.id,second?1:0,t]);}return any;}
 
 // ---------- generative soundtrack ----------
 const NOTE=m=>440*Math.pow(2,(m-69)/12);
@@ -1039,23 +1064,49 @@ function wantFire(w){const st=w.st,R=(st.radius||0)*S.area;let any=false;
 // a step). Damage per hit is scaled by the rounding so the weapon keeps its strength. When the reload asks for more
 // hits than the role's busiest pattern, the extra hits land on other steps silently, so the groove stays clean.
 const GEN={1:[0],2:[0,8],3:[0,5,11],4:[0,4,8,12],6:[0,3,6,8,11,14],8:[0,2,4,6,8,10,12,14],12:[0,2,3,4,6,7,8,10,11,12,14,15],16:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]};
-const PATS={kick:{1:[0],2:[0,8],3:[0,8,10],4:[0,6,8,10],6:[0,3,6,8,10,14],8:[0,2,4,6,8,10,12,14]},
+const PATS39={kick:{1:[0],2:[0,8],3:[0,8,10],4:[0,6,8,10],6:[0,3,6,8,10,14],8:[0,2,4,6,8,10,12,14]},
   snare:{1:[12],2:[4,12],3:[4,12,15],4:[4,7,12,14],6:[4,7,9,12,14,15],8:[2,4,6,7,10,12,14,15]},
   hat:{2:[6,14],4:[2,6,10,14],8:[0,2,4,6,8,10,12,14],12:GEN[12],16:GEN[16]},
   perc:{1:[6],2:[3,11],3:[3,6,11],4:[3,6,11,14],6:[1,3,6,9,11,14],8:[1,3,5,7,9,11,13,15]},
   bell:{1:[0],2:[0,8],4:[0,4,8,12]},pad:{1:[0],2:[0,8]}};
+// v4.0 (sound council): the weapons fill the loop's gaps instead of doubling it. The run loop's own kick is on steps
+// 0, 8, 10 and its snare on 0, 4, 12, so a kick weapon plays 0 (softer), 6, 14, 3 and never 8 or 10; the snare
+// doubles the backbeat 4 and 12 with ghosts. Each further weapon of a role takes the next lane, so two weapons of
+// one role play different steps. A table holds up to the hits a lane VOICES; extra hits land silently elsewhere.
+const PT={run:{
+  kick:[{1:[0],2:[0,6],3:[0,6,14],4:[0,3,6,14]},{1:[11],2:[3,11],3:[3,11,14],4:[3,6,11,14]}],
+  snare:[{1:[12],2:[4,12],3:[4,12,15],4:[4,7,12,15]},{1:[4],2:[4,15],3:[4,7,15],4:[4,7,9,15]}],
+  hat:[{1:[6],2:[6,14],4:[2,6,10,14],8:GEN[8],12:GEN[12],16:GEN[16]},{2:[7,15],4:[3,7,11,15]}],
+  perc:[{1:[11],2:[3,11],3:[3,11,15],4:[3,7,11,15],6:[3,5,7,11,13,15],8:[1,3,5,7,9,11,13,15]},{1:[6],2:[6,14],3:[2,6,14],4:[2,6,10,14]},{1:[13],2:[5,13],3:[5,9,13],4:[1,5,9,13]}],
+  bell:[{1:[0],2:[0,8]}],pad:[{1:[0],2:[0,8]}]},
+  // the boss loop is dense and flat: the weapons supply the accents, hats only on even steps, percussion sparse
+ boss:{kick:[{1:[0],2:[0,6],3:[0,6,11],4:[0,3,6,11]},{1:[8],2:[8,14],3:[8,10,14],4:[8,10,14,15]}],
+  hat:[{1:[6],2:[6,14],4:[2,6,10,14],8:GEN[8]},{2:[4,12],4:[0,4,8,12]}],
+  perc:[{1:[11],2:[3,11]},{1:[6],2:[6,14]},{1:[13],2:[5,13]}]}};
+PT.boss.snare=PT.run.snare;PT.boss.bell=PT.run.bell;PT.boss.pad=PT.run.pad;
+const SN12={1:[12],2:[12,15],3:[7,12,15],4:[7,9,12,15]};   // A/B: the first snare only on beat 4, plus ghosts
+// the downbeat owner when it is not a kick or a bell (at the start of a run: the starter weapon hits "on one")
+const OWN={perc:{1:[0],2:[0,8],3:[0,6,11],4:[0,3,8,11],6:[0,3,6,8,11,14],8:[0,3,5,7,8,11,13,15]},
+  snare:{1:[0],2:[0,12],3:[0,4,12],4:[0,4,12,15]},hat:{2:[0,8],4:[0,6,10,14],8:GEN[8],12:GEN[12],16:GEN[16]}};
+const LANES={kick:2,snare:2,hat:2,perc:3,bell:1,pad:1};
+// lanes in the order the weapons were taken; past the last lane a weapon shares one and sounds every other bar
+// (it still hits every bar). The downbeat belongs to the first kick weapon, else a bell, else the first weapon.
+function assignLanes(){const by={},ws=P.weapons.slice().sort((a,b)=>a.uid-b.uid);
+  for(const w of ws){const r=ROLE[w.id]||'perc',i=(by[r]=(by[r]||0)+1)-1,n=LANES[r]||1;w.lane=i%n;w.alt=i>=n?1:0;w.own=0;}
+  const o=ws.find(w=>ROLE[w.id]==='kick'&&!w.alt&&!w.lane)||ws.find(w=>ROLE[w.id]==='bell'&&!w.alt)||ws[0];if(o)o.own=1;}
 const DENS=[1,2,3,4,6,8,12,16];
 const IVS=[1,2,3,4,6,8,12,16,24,32,48,64];
-const OFFS={revolver:4,knives:2,tesla:2,molotov:8,shovel:6,icewand:2,ghost:2,rocket:10,sickle:8,turret:1,poltergeist:1,ballista:4,dragon:2,battery:4};
-function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=music.tr?(S.atkSpd||1):Math.max(1,(S.atkSpd||1)/1.4),R=PATS[ROLE[w.id]||'perc'];
-  w.iv2=0;w.multi=1;w.pat2=null;w.vpat=null;w.off=0;
+function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=music.tr?(S.atkSpd||1):Math.max(1,(S.atkSpd||1)/1.4),role=ROLE[w.id]||'perc',nw=AB('pats');
+  const LK=music.tr&&music.tr.name==='m_boss'?'boss':'run',LT=PT[LK][role]||PT.run.perc,ln=Math.min(w.lane||0,LT.length-1);
+  let R=!nw?PATS39[role]:w.own&&OWN[role]?OWN[role]:LT[ln];if(nw&&role==='snare'&&!w.own&&ln===0&&AB('snare'))R=SN12;
+  w.iv2=0;w.multi=1;w.pat2=null;w.vpat=null;w.vpat2=null;w.off=0;
   const keys=Object.keys(R).map(Number),fit=(sec,RR)=>{const n=16*STP*hx/sec,ks=Object.keys(RR).map(Number);let k=16,m=1;
     if(n>16)m=Math.min(3,Math.max(1,Math.round(n/16)));else{let bd=1e9;for(const v of DENS){const dd=Math.abs(Math.log(v/n));if(dd<bd){bd=dd;k=v;}}}
     const low=ks.filter(v=>v<=k),kv=low.length?Math.max(...low):Math.min(...ks),pat=RR[k]||[...new Set([...(RR[kv]||[]),...GEN[k]])].slice(0,k);   // the role's own steps always among the hits
     return {pat:new Set(pat),vpat:RR[kv]!==pat?new Set(RR[kv]):null,cnt:pat.length*m,m,n};};
   if(t==='orbit'){w.iv=0;w.comp=1;w.pat=null;w.vpat=new Set(R[Math.min(...keys)]);return;}   // orbiting weapons hit on their own; they only play their part
   const base=t==='aura'||t==='beam'?st.tick:st.cd,a=fit(base,R);w.pat=a.pat;w.vpat=a.vpat;w.multi=a.m;w.iv=Math.max(1,Math.round(16/a.pat.size));
-  if(t==='turret'){const b=fit(st.rate,PATS.hat);w.pat2=b.pat;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
+  if(t==='turret'){const HT=PT[LK].hat,b=fit(st.rate,!nw?PATS39.hat:HT[Math.min(ln,HT.length-1)]);w.pat2=b.pat;w.vpat2=nw?b.vpat:null;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
   else w.comp=a.n/a.cnt;}
 const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   start(){if(!AC||this.on)return;this.on=true;this.last=null;this.sched=Math.floor(this.pos);this.timer=setInterval(()=>this.sync(),20);this.want();},
@@ -1068,31 +1119,64 @@ const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   want(){if(!SND.ok||!AC||!this.on||G.auto)return;const name=this.mode==='menu'?'m_menu':this.mode==='boss'?'m_boss':'m_run';
     if(this.tr&&this.tr.name===name)return;const T=sndTrack(name);if(!T)return;
     const now=AC.currentTime,at=now+.06,p0=(Math.floor(this.pos/16)+1)*16,src=AC.createBufferSource(),g=AC.createGain();
-    src.buffer=T.buf;src.loop=true;src.loopStart=T.ls;src.loopEnd=T.le;g.gain.setValueAtTime(this.tr?.0001:1,at);if(this.tr)g.gain.exponentialRampToValueAtTime(1,at+.6);
-    src.connect(g);g.connect(musBus);src.start(at,T.ls);
+    const ofs=save.dev?(save.audOfs||0)/1000:0;src.buffer=T.buf;src.loop=true;src.loopStart=T.ls+ofs;src.loopEnd=T.le+ofs;g.gain.setValueAtTime(this.tr?.0001:1,at);if(this.tr)g.gain.exponentialRampToValueAtTime(1,at+.6);
+    src.connect(g);g.connect(musBus);src.start(at,T.ls+ofs);
     if(this.tr){const o=this.tr;o.g.gain.setTargetAtTime(.0001,at,.3);try{o.src.stop(at+2);}catch(e){}}
     this.tr={name,src,g,bpm:T.bpm,T0:at,p0};this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);
     for(const w of P.weapons)if(w.st)plan(w);
     const keep=name==='m_menu'?['m_menu','m_run']:['m_run','m_boss'];for(const k in SND.trk)if(!keep.includes(k))delete SND.trk[k];for(const k of keep)sndTrack(k);},
+  retrack(){const o=this.tr;if(!o)return;this.tr={...o,name:''};this.want();},   // restart the loop (a new music offset)
   chord(st){return PROG[this.mode==='boss'?'boss':'night'][Math.floor(st/16)%4];},
   gain(w){return w.def.super?3.2+.12*w.lvl:1.25+.22*w.lvl;},   // a weapon gets louder with its level
   // move the beat with the audio clock and schedule the next ~0.12 s: base track and weapon notes
   sync(){if(!this.live()){this.last=null;return;}const now=AC.currentTime;
     if(this.tr){let f=this.tr.p0+(now-this.tr.T0)*this.tr.bpm/15;if(f<this.pos-.5){this.tr.p0+=Math.ceil((this.pos-f)/16)*16;f=this.tr.p0+(now-this.tr.T0)*this.tr.bpm/15;}this.pos=f;}
     else{if(this.last!==null)this.pos+=Math.min(.25,now-this.last)*this.tempo()/15;this.last=now;}
-    const spb=15/this.tempo(),hz=this.pos+this.LA/spb;if(this.sched<Math.floor(this.pos))this.sched=Math.floor(this.pos);
+    const nb=AB('base'),wn=performance.now()/1000;   // v4.0: the look-ahead grows with the longest recent stall (0.12-0.25 s)
+    if(nb){const gap=this.wl?Math.min(1,wn-this.wl):0;this.gmax=Math.max(gap,(this.gmax||0)*Math.exp(-gap/2));this.LA=clamp(1.5*this.gmax,.12,.25);}else this.LA=.12;this.wl=wn;
+    const spb=15/this.tempo(),hz=this.pos+this.LA/spb;
+    if(this.sched<Math.floor(this.pos)){const f=Math.floor(this.pos),lost=f-this.sched;this.drops=(this.drops||0)+lost;
+      if(nb&&lost<=8)for(let x=this.sched+1;x<=f;x++)this.book(x);   // steps missed in a stall still hit, without sound
+      this.sched=f;}
     while(this.sched+1<=hz){const s=++this.sched;this.step(s,this.tr?this.tr.T0+(s-this.tr.p0)*spb:now+(s-this.pos)*spb,spb);}},
   pump(){this.sync();},
   step(s,t,spb){const d=Math.max(0,t-AC.currentTime),mus=save.music!==false&&save.musicVol>.001,fx=SND.ok&&save.sfx!==false;
     if(mus&&!this.tr)try{this.play(s,t);}catch(e){}
     if(G.state!=='play')return;
     const [r,c]=this.chord(s),sm=((s%16)+16)%16;let n=0;   // at most 6 weapon shots start on one step
+    if(save.dev&&AB('click')&&sm%4===0)tone(sm===0?1760:1320,.035,'square',sm===0?.2:.12,0,d,{to:master,filt:6000});   // test metronome
+    if(AB('pats'))return this.step4(s,t,spb,d,mus,fx,r,c,sm);   // v4.0 parts; below: v3.9
     for(const w of P.weapons){
       if(!w.pat){if(fx&&w.vpat&&w.vpat.has(sm)&&enemies.length&&n<6&&band(w,d,s,0))n++;continue;}
       if(w.pat.has(sm)&&wantFire(w)){(w.sched||(w.sched=new Set())).add(s);
         if(SND.ok){if(fx&&(!w.vpat||w.vpat.has(sm))&&n<6&&band(w,d,s,0))n++;}else if(mus&&w.def.type!=='turret'&&w.def.type!=='beam')this.voice(w,d,r,c,spb);}
       if(w.pat2&&w.pat2.has(sm)&&w.turrets&&w.turrets.some(u=>u.landed&&nearest(u.x,u.z,w.st.range,null,1))){(w.sched2||(w.sched2=new Set())).add(s);
         if(SND.ok){if(fx&&n<6&&band(w,d,s,1))n++;}else if(mus)this.voice(w,d,r,c,spb);}}},
+  // v4.0: every weapon due on this step first books its hit (damage never depends on the sound), then the voices
+  // are chosen: the downbeat belongs to its owner (plus bell, pad, hats), a third weapon of a role sounds every
+  // other bar, at most 4 shots per step and per role: kick 1, snare 1, bell 1, hats 2, percussion 2. Priority:
+  // the owner on the downbeat, a new weapon, kick, snare, bell, hats, percussion, then heavier and higher level.
+  step4(s,t,spb,d,mus,fx,r,c,sm){const lb=this.lbAt(t,s),C=[];
+    if(sm===0)for(const w of P.weapons)if(w.spotBars>0)w.spotBars--;
+    for(const w of P.weapons){
+      if(!w.pat){if(w.vpat&&w.vpat.has(sm)&&enemies.length)C.push([w,0]);continue;}
+      if(w.pat.has(sm)&&wantFire(w)){(w.sched||(w.sched=new Set())).add(s);
+        if(SND.ok){if(!w.vpat||w.vpat.has(sm))C.push([w,0]);}else if(mus&&w.def.type!=='turret'&&w.def.type!=='beam')this.voice(w,d,r,c,spb);}
+      if(w.pat2&&w.pat2.has(sm)&&w.turrets&&w.turrets.some(u=>u.landed&&nearest(u.x,u.z,w.st.range,null,1))){(w.sched2||(w.sched2=new Set())).add(s);
+        if(SND.ok){if(!w.vpat2||w.vpat2.has(sm))C.push([w,1]);}else if(mus)this.voice(w,d,r,c,spb);}}
+    if(!fx||!SND.ok||!C.length)return;
+    const RK={kick:0,snare:1,bell:2,hat:3,perc:4,pad:5},CAP={kick:1,snare:1,bell:1,hat:2,perc:2,pad:1},cnt={},sp=AB('spot');let n=0;
+    const rl=x=>x[1]?'hat':(ROLE[x[0].id]||'perc'),hits=x=>(x[1]?x[0].pat2:x[0].pat||x[0].vpat).size;
+    const V=C.filter(x=>!(x[0].alt&&(lb+x[0].uid)%2)&&(sm!==0||x[0].own||['bell','pad','hat'].includes(rl(x))));
+    V.sort((A,B)=>(sm===0?(B[0].own|0)-(A[0].own|0):0)||(sp?(B[0].spotBars>0)-(A[0].spotBars>0):0)||RK[rl(A)]-RK[rl(B)]||hits(A)-hits(B)||(B[0].lvl||1)-(A[0].lvl||1)||B[0].uid-A[0].uid);
+    for(const x of V){if(n>=4)break;const ro=rl(x);if((cnt[ro]||0)>=CAP[ro])continue;if(band(x[0],d,s,x[1])){n++;cnt[ro]=(cnt[ro]||0)+1;}}},
+  // a step missed in a stall: the weapons due on it still hit, silently
+  book(s){if(G.state!=='play')return;const sm=((s%16)+16)%16;
+    for(const w of P.weapons){if(w.pat&&w.pat.has(sm)&&wantFire(w))(w.sched||(w.sched=new Set())).add(s);
+      if(w.pat2&&w.pat2.has(sm)&&w.turrets&&w.turrets.some(u=>u.landed&&nearest(u.x,u.z,w.st.range,null,1)))(w.sched2||(w.sched2=new Set())).add(s);}},
+  // the bar inside the recorded loop at audio time t (0-based); the run loop has 49 bars
+  lbAt(t,s){const tr=this.tr,T=tr&&SND.idx&&SND.idx.music[tr.name];if(!T)return Math.floor(s/16);
+    const bars=Math.max(1,Math.round((T.le-T.ls)*tr.bpm/240)),b=Math.floor((t-tr.T0)*tr.bpm/240+1e-6);return ((b%bars)+bars)%bars;},
   voice(w,d,r,c,spb){const v=VOICE[w.id];if(!v)return;w.mk=(w.mk||0)+1;try{v(d,r,c,w.mk,this.gain(w),spb,rich(w.lvl));}catch(e){}},
   // the base track. Menu: a calm theme. In a run it builds up in parts: intro (first 45 s), groove (to 2.5 min), full,
   // and a darker boss part; every 8 bars a cymbal, fills into the next phrase.
@@ -1734,11 +1818,11 @@ function recompute(){
   S.tagDmg={};S.slots=SLOTS;S.luck=1;(HEROES[P.hero]||HEROES.digger).mods(S);if(S.maxHp<30)S.maxHp=30;
   const c=tagCounts();for(const t in SETS)for(const[need,,fn]of SETS[t])if((c[t]||0)>=need)fn(S);
   if(P.hp>S.maxHp)P.hp=S.maxHp;
-  for(const w of P.weapons)if(w.st)plan(w);
+  assignLanes();for(const w of P.weapons)if(w.st)plan(w);
 }
 function calcW(w){const st=Object.assign({},w.def.base);if(w.def.super){w.lvl=1;st.dmg*=2;}else for(let i=0;i<w.lvl-1;i++)w.def.ups[i][1](st);w.st=st;plan(w);}
 function addWeapon(id){
-  const def=WEAPONS[id];const w={id,def,lvl:1,cd:0.4,uid:G.uid++,ang:0,aim:0,tickT:0,st:null,pending:null,mesh:new THREE.Mesh(wgeo(id).geo,wgeo(id).mat),wx:P.x,wz:P.z};
+  const def=WEAPONS[id];const w={id,def,lvl:1,cd:0.4,uid:G.uid++,spotBars:G.t>1?3:0,ang:0,aim:0,tickT:0,st:null,pending:null,mesh:new THREE.Mesh(wgeo(id).geo,wgeo(id).mat),wx:P.x,wz:P.z};
   w.mesh.castShadow=true;w.mesh.scale.setScalar((def.super?2:1.6)*(G.t<.35?.001:1));w.mesh.position.set(P.x,1.15,P.z);scene.add(w.mesh);outline(w.mesh,.03);
   if(def.type==='minion')w.minions=[];else if(def.type==='turret')w.turrets=[];else if(def.type==='mine')w.mines=[];
   calcW(w);P.weapons.push(w);return w;
@@ -1817,7 +1901,7 @@ function hurt(e,dmg,nx,nz,kb,w,dot){
   if(S.ignite&&!dot&&w){e.burnT=2.5;e.burnDps=Math.max(e.burnDps,S.ignite*S.dmg);if(!e.burnW)e.burnW=w;}
   if(kb&&!e.boss){const k=kb/e.mass;e.kx+=nx*k;e.kz+=nz*k;}
   if(nums.length<(TOUCH?45:110)&&!(TOUCH&&dot&&dmg<20))nums.push({x:e.x+rnd(-.3,.3),z:e.z,y:1.5*e.s+.3,v:Math.max(1,Math.round(dmg)),t:0,crit,dot,dx:rnd(-1,1),c:w?NUMCOL[w.def.tags[0]]:null});
-  if(e.hp<=0)kill(e);else sfx('hit');
+  if(e.hp<=0)kill(e);else if(!AB('base')||(!dot&&(enemies.length<60||e.boss||e.elite)))sfx('hit');
 }
 function kill(e){
   e.dead=true;G.kills++;sfx('kill');
@@ -2318,6 +2402,7 @@ function hudFrame(){
   if(boss){const v=(clamp(boss.hp/boss.maxHp,0,1)*100).toFixed(1);if(hudC.boss!==v){hudC.boss=v;bb.querySelector('i').style.width=v+'%';}}
   const b=(G.rage>0?`<span class="buff">${icoI('bolt')}${G.rage.toFixed(0)}</span>`:'')+(G.freeze>0?`<span class="buff">${icoI('snow')}${G.freeze.toFixed(0)}</span>`:'')+(P.revives>0?`<span class="buff" title="${tr('Второе дыхание')}">${icoI('candle')}${P.revives}</span>`:'');
   if(hudC.buffs!==b){hudC.buffs=b;$('#buffs').innerHTML=b;}
+  abInfoFrame();
 }
 function hudIcons(){   // the static HUD icons, once the icons exist
   $('#hpbar .hpico').outerHTML=icoI('hp');$('#killc .kico').outerHTML=icoI('skull');$('#goldc .cico').outerHTML=icoI('coin');
@@ -2328,7 +2413,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='3.9';
+const GAME_VER='4.0';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2527,9 +2612,39 @@ function devHtml(){if(!devOn())return '';
     ('<div class="srow"><span>'+tr('Скорость игры')+'</span>')+seg('devSpd',DEV_SPD)+'</div></div>'+
     '<div class="devacts">'+act('lvl1',tr('+1 уровень'),'green')+act('lvl5',tr('+5 уровней'),'green')+act('max',tr('Всё оружие на максимум'),'gold')+act('heal',tr('Полное здоровье'))+
     act('min',tr('+1 минута'))+act('wave',tr('Волна'),'red')+act('elite',tr('Элита'),'red')+act('boss',tr('Босс'),'red')+act('kill',tr('Убить всех'),'purple')+act('coins',tr('+1000 монет'),'gold')+'</div>'+
-    ('<h3 class="dsub">'+tr('Выдать оружие: нажатие даёт его или +1 уровень, × убирает')+'</h3><div class="wgrid devw">')+wb+'</div></section>';}
+    ('<h3 class="dsub">'+tr('Выдать оружие: нажатие даёт его или +1 уровень, × убирает')+'</h3><div class="wgrid devw">')+wb+'</div></section>'+abHtml();}
 // a weapon from the panel: new, or one level up; super weapons too
 function devGive(id){const w=P.weapons.find(x=>x.id===id);if(w){if(!w.def.super&&w.lvl<MAXL){w.lvl++;calcW(w);}}else addWeapon(id);recompute();hudBuild();sfx('pick');}
+// ---------- v4.0 sound A/B for the user's ears ----------
+function abApply(){if(G.state==='play'||G.state==='pause'||G.state==='levelup')recompute();applyVolumes();updAb();}
+function updAb(){const b=$('#abBtn');if(!b)return;b.hidden=!devOn();if(b.hidden)return;const B=save.abBlind;b.textContent=B?String(B.cur):(AB(save.abK||'pats')?'B':'A');}
+function abFlip(){if(!devOn())return;const B=save.abBlind;
+  if(B){B.cur=B.cur===1?2:1;toast('Слепой тест «'+AB_T[B.k]+'»: вариант '+B.cur);}
+  else{const k=save.abK||'pats';save.ab=save.ab||{};save.ab[k]=AB(k)?0:1;toast(AB_T[k]+': '+(AB(k)?'B':'A')+', '+AB_N[k][AB(k)]);}
+  persist();abApply();}
+function abHtml(){const seg=(act,k,opts,cur)=>'<div class="seg">'+opts.map(([v,l])=>'<button class="'+(cur===v?'on':'')+'" data-act="'+act+'"'+(k?' data-k="'+k+'"':'')+' data-v="'+v+'">'+l+'</button>').join('')+'</div>';
+  const B=save.abBlind,row=(l,h)=>'<div class="srow"><span>'+l+'</span>'+h+'</div>',ab=(k,l,o)=>row(l,seg('abset',k,o,B&&B.k===k?null:AB(k)));
+  const T=save.abTally||{},tl=Object.keys(T).map(k=>AB_T[k]+': B '+T[k][1]+', A '+T[k][0]).join(' · ');
+  const dur=Object.keys(SND.dur).map(k=>k.slice(2)+' '+SND.dur[k].toFixed(4)+' с').join(' · ')||'ещё не загружены';
+  const K3=[['base','Основа'],['pats','Партии'],['snare','Малый']];
+  return '<section class="plate dev"><h2 class="ptitle">Звук: сравнение A/B</h2><p class="abhint">A — как в версии 3.9, B — новое. Кнопка A/B вверху экрана (на ПК клавиша B) переключает выбранное сравнение прямо в забеге. Слушайте по 15–30 секунд.</p><div class="srows">'+
+    ab('base','Основа: лимиты звуков, запас',[[0,'A'],[1,'B']])+ab('pats','Партии оружия',[[0,'A'],[1,'B']])+
+    ab('snare','Малый (револьвер, арбалет)',[[0,'На 2 и 4'],[1,'Только на 4']])+ab('spot','Новое оружие ярче 2 такта',[[0,'Выкл'],[1,'Вкл']])+
+    row('Кнопка A/B переключает',seg('abkey','',K3,save.abK||'pats'))+
+    (B?row('Слепой тест «'+AB_T[B.k]+'»: сейчас вариант '+B.cur+'. Какой лучше?',seg('abvote','',[[1,'1 лучше'],[2,'2 лучше'],[0,'Отмена']],null))
+      :row('Слепой тест: игра прячет, где A и где B',seg('abblind','',K3,null)))+
+    (save.abLast?row(save.abLast,''):'')+(tl?row('Итог слепых тестов: '+tl,''):'')+
+    ab('click','Метроном на каждую долю',[[0,'Выкл'],[1,'Вкл']])+ab('bars','Счётчик тактов',[[0,'Выкл'],[1,'Вкл']])+
+    row('Сдвиг музыки, мс',seg('abofs','',[-40,-20,0,20,40].map(v=>[v,(v>0?'+':'')+v]),save.audOfs||0))+
+    row('Длительности треков','<b class="abdur">'+dur+'</b>')+'</div></section>';}
+// the dev counter over the game: bar of the loop, beat, voices per pool, missed steps, look-ahead
+let abInfoEl=null,abInfoT=0;
+function abInfoFrame(){const on=devOn()&&AB('bars')&&G.state==='play';if(!on){if(abInfoEl&&!abInfoEl.hidden)abInfoEl.hidden=true;return;}
+  const n=performance.now();if(n-abInfoT<100)return;abInfoT=n;
+  if(!abInfoEl){abInfoEl=document.createElement('div');abInfoEl.id='abInfo';hud.appendChild(abInfoEl);}abInfoEl.hidden=false;
+  const tr=music.tr,T=tr&&SND.idx&&SND.idx.music[tr.name],lat=AC&&AB('base')?Math.min(.25,AC.outputLatency||AC.baseLatency||0):0,tn=AC?AC.currentTime-lat:0;
+  const bars=T?Math.round((T.le-T.ls)*tr.bpm/240):0,stp=tr?Math.floor((((tn-tr.T0)*tr.bpm/15)%16+16)%16):0;
+  abInfoEl.textContent=(tr?'Такт '+(music.lbAt(tn,0)+1)+'/'+bars+' · доля '+(Math.floor(stp/4)+1):'Без трека')+' · голоса '+POOLS.wpn.v.length+'/'+POOLS.fx.v.length+'/'+POOLS.ui.v.length+' · пропуски '+(music.drops||0)+' · запас '+Math.round(music.LA*1000)+' мс';}
 function devDrop(id){const w=P.weapons.find(x=>x.id===id);if(w){removeWeapon(w);recompute();hudBuild();}}
 function devAct(v){G.devUsed=true;
   if(v==='max'){for(const w of P.weapons){w.lvl=MAXL;calcW(w);}recompute();hudBuild();sfx('level');showScreen(pauseHtml(),1);return;}
@@ -2588,14 +2703,14 @@ function startRun(){
   Object.assign(G,{state:'play',startWeapon:save.startWeapon,died:false,fuseSaid:{},lastStep:undefined,t:0,kills:0,coins:0,shake:0,freeze:0,rage:0,spawnAcc:0,nextWave:30,nextElite:60,nextBoss:300,pendingLv:0,rerolls:0,hpMul:1,dmgMul:1,combo:0,log:{},flash:0,fused:0,newHeroes:[],unlockT:1,auto:null,hurtTotal:0,hurtBy:{},nextPick:12,lateWarned:false,lateSpd:1});
   P.hero=save.unlocked[save.hero]?save.hero:'digger';setHero(P.hero);
   Object.assign(P,{x:0,z:0,lvl:1,xp:0,need:needFor(1),pas:{},yaw:0,dashT:0,dashCd:0,dvx:0,dvz:1,inv:1,revives:save.meta.revive||0,leechN:0});
-  addWeapon(WEAPONS[save.startWeapon]&&!WEAPONS[save.startWeapon].super?save.startWeapon:'cleaver');recompute();P.hp=S.maxHp;
+  music.drops=0;addWeapon(WEAPONS[save.startWeapon]&&!WEAPONS[save.startWeapon].super?save.startWeapon:'cleaver');recompute();P.hp=S.maxHp;
   for(let i=0;i<7;i++)spawnEnemy('zombie',{R:rnd(16,28)});
   scr.hidden=true;hud.hidden=false;hudBuild();updMute();
   G.camYaw=0;G.camPitchO=0;G.vk=tpsOn()?1:0;G.intro={t:0};hud.hidden=true;
   G.devUsed=devOn();
 }
 const SLASH='<path d="M4 4l16 16" stroke="#0c0911" stroke-width="5.5" stroke-linecap="round"/><path d="M4 4l16 16" stroke="#ff7266" stroke-width="2.6" stroke-linecap="round"/>';
-function updMute(){camIcon();{const d=$('#devBtn');if(d)d.hidden=!devOn();}
+function updMute(){camIcon();{const d=$('#devBtn');if(d)d.hidden=!devOn();}updAb();
   $('#musBtn').innerHTML=`<svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" fill="none" stroke="#0c0911" stroke-width="5" stroke-linejoin="round"/><path d="M9 18V5l11-2v13" fill="none" stroke="#fff3dc" stroke-width="2.4" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="3.2" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/><circle cx="17.5" cy="16" r="3.2" fill="#fff3dc" stroke="#0c0911" stroke-width="2"/>${save.music===false?SLASH:''}</svg>`;
   $('#musBtn').classList.toggle('off',save.music===false);$('#sfxBtn').classList.toggle('off',save.sfx===false);
   $('#sfxBtn').innerHTML=`<svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="#fff3dc" stroke="#0c0911" stroke-width="2" stroke-linejoin="round"/>${save.sfx===false?'<path d="M16 9l5 6M21 9l-5 6" stroke="#0c0911" stroke-width="5" stroke-linecap="round"/><path d="M16 9l5 6M21 9l-5 6" stroke="#ff7266" stroke-width="2.4" stroke-linecap="round"/>':'<path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" stroke="#0c0911" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" stroke="#fff3dc" stroke-width="2.4" fill="none" stroke-linecap="round"/>'}</svg>`;}
@@ -2611,6 +2726,7 @@ addEventListener('keydown',e=>{
   if(G.state==='play'&&G.intro&&e.code!=='KeyM'&&e.code!=='KeyN'){G.intro.t=INTRO_T;return;}
   if(e.code==='KeyV'&&(G.state==='play'||G.state==='pause')){toggleView();return;}
   if(e.code==='Backquote'&&devOn()&&(G.state==='play'||G.state==='pause')){openDev();return;}
+  if(e.code==='KeyB'&&devOn()&&(G.state==='play'||G.state==='pause')){abFlip();return;}
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(e.code==='KeyM'){save.music=!save.music;persist();updMute();applyVolumes();}
   if(e.code==='KeyN'){save.sfx=!save.sfx;persist();updMute();applyVolumes();}
@@ -2646,7 +2762,7 @@ addEventListener('pointerup',e=>{if(joy&&e.pointerId===joy.id)joy=null;});
 addEventListener('pointercancel',e=>{if(joy&&e.pointerId===joy.id)joy=null;if(camDrag&&e.pointerId===camDrag.id)camDrag=null;});
 $('#pauseBtn').addEventListener('click',pause);
 $('#camBtn').addEventListener('click',()=>toggleView());
-$('#devBtn').addEventListener('click',openDev);
+$('#devBtn').addEventListener('click',openDev);$('#abBtn').addEventListener('click',e=>{e.stopPropagation();abFlip();});
 // back in the run after a card or the pause: catch the mouse again for the view behind the hero
 scr.addEventListener('click',()=>setTimeout(()=>{if(G.state==='play')lockMouse();},0));
 $('#musBtn').addEventListener('click',()=>{save.music=!save.music;persist();updMute();applyVolumes();if(save.music){unlockAudio();}});
@@ -2685,6 +2801,12 @@ scr.addEventListener('click',e=>{
   else if(a==='devx'){e.stopPropagation();G.devUsed=true;devDrop(b.dataset.id);showScreen(pauseHtml(),1);}
   else if(a==='devw'){G.devUsed=true;devGive(b.dataset.id);showScreen(pauseHtml(),1);}
   else if(a==='devact')devAct(b.dataset.v);
+  else if(a==='abset'){const k=b.dataset.k;save.ab=save.ab||{};save.ab[k]=+b.dataset.v;if(save.abBlind&&save.abBlind.k===k)save.abBlind=null;persist();abApply();showScreen(pauseHtml(),1);}
+  else if(a==='abkey'){save.abK=b.dataset.v;persist();updAb();showScreen(pauseHtml(),1);}
+  else if(a==='abofs'){save.audOfs=+b.dataset.v;persist();music.retrack();showScreen(pauseHtml(),1);}
+  else if(a==='abblind'){save.abBlind={k:b.dataset.v,m:Math.random()<.5?0:1,cur:1};save.abK=b.dataset.v;save.abLast='';persist();abApply();showScreen(pauseHtml(),1);}
+  else if(a==='abvote'){const B=save.abBlind,v=+b.dataset.v;if(B){if(v){const pick=v===1?B.m:1-B.m,T=save.abTally=save.abTally||{},r=T[B.k]=T[B.k]||[0,0];r[pick]++;save.ab=save.ab||{};save.ab[B.k]=pick;
+      save.abLast='«'+AB_T[B.k]+'»: вы выбрали '+(pick?'B':'A')+' ('+AB_N[B.k][pick]+'). Вариант 1 был '+(B.m?'B':'A')+'.';}save.abBlind=null;persist();abApply();}showScreen(pauseHtml(),1);}
   else if(a==='revealok')closeReveal();
   else if(a==='settings')showSettings();
   else if(a==='lang'){if(b.dataset.v!==LANG){save.lang=b.dataset.v;persist();location.reload();}}
@@ -2715,14 +2837,16 @@ function update(dt){
   // the beat: weapons fire on the steps of the soundtrack. With live audio the steps were booked (and their notes
   // played) by music.step just ahead of time; without audio (balance runs, no sound yet) the clock follows game time.
   {const live=music.live();if(!live)music.pos+=dt*music.tempo()/15;
-   const cur=Math.floor(music.pos);if(G.lastStep===undefined||cur-G.lastStep>4)G.lastStep=cur-1;
+   // v4.0: hits, flashes and the downbeat ring follow the step the player HEARS (the audio output comes a little later)
+   const vp=live&&AB('base')?music.pos-Math.min(.25,AC.outputLatency||AC.baseLatency||0)*music.tempo()/15:music.pos;
+   const cur=Math.floor(vp);if(G.lastStep===undefined||cur-G.lastStep>4)G.lastStep=cur-1;
    for(const w of P.weapons){w.fireN=0;w.fire2N=0;if(!w.iv)continue;
      for(let s=G.lastStep+1;s<=cur;s++){
        if(live){if(w.sched&&w.sched.delete(s))w.fireN++;if(w.sched2&&w.sched2.delete(s))w.fire2N++;}
        else{const sm=((s%16)+16)%16;if(w.pat&&w.pat.has(sm))w.fireN++;if(w.pat2&&w.pat2.has(sm))w.fire2N++;}}
      if(w.sched&&w.sched.size>12)for(const s of w.sched)if(s<=cur)w.sched.delete(s);
      if(w.sched2&&w.sched2.size>12)for(const s of w.sched2)if(s<=cur)w.sched2.delete(s);
-     w.cdf=1-(((music.pos-w.off)%w.iv)+w.iv)%w.iv/w.iv;}
+     w.cdf=1-(((vp-w.off)%w.iv)+w.iv)%w.iv/w.iv;}
    if(cur!==G.lastStep&&cur%16===0&&!G.auto)ringFx(P.x,P.z,1.2,5.5,.5,0x9f8cff,.22);   // the downbeat of every bar
    G.lastStep=cur;}
   skullMesh.count=0;bladeMesh.count=0;
@@ -3028,7 +3152,10 @@ window.NH={look:o=>{G.lookCam=o||null;},hero:id=>{P.hero=id;setHero(id);},models
     const buf=new Float32Array(an.fftSize);let peak=0,sum=0,n=0;const t0=performance.now();while(performance.now()-t0<(ms||2500)){await new Promise(r=>setTimeout(r,40));an.getFloatTimeDomainData(buf);for(const x of buf){const v=Math.abs(x);if(v>peak)peak=v;sum+=x*x;n++;}}
     music.update=upd;master.disconnect(an);return {mode,state:AC.state,musGain:+sm.gain.value.toFixed(2),rmsDb:+(10*Math.log10(sum/n+1e-12)).toFixed(1),peak:+peak.toFixed(2)};},
   cam:()=>({fov:camera.fov,camD,view:{...VIEW},aspect:+camera.aspect.toFixed(3),W,H,pos:camera.position.toArray().map(v=>+v.toFixed(1))}),
-  openChest,audioState:()=>AC?AC.state:null,quiet:v=>{if(!outNode)return;try{outNode.disconnect();}catch(e){}if(!v)outNode.connect(AC.destination);},
+  openChest,ab:(k,v)=>{if(v!==undefined){save.ab=save.ab||{};save.ab[k]=v;abApply();}return AB(k);},
+  lanes:()=>P.weapons.map(w=>{const a=x=>x?[...x].sort((p,q)=>p-q):null;return {id:w.id,role:ROLE[w.id]||'perc',lane:w.lane,own:w.own,alt:w.alt,spot:w.spotBars,lvl:w.lvl,comp:+(w.comp||0).toFixed(4),multi:w.multi,pat:a(w.pat),vpat:a(w.vpat),pat2:a(w.pat2),vpat2:a(w.vpat2)};}),
+  aud:()=>({LA:music.LA,drops:music.drops||0,pools:{wpn:POOLS.wpn.v.length,fx:POOLS.fx.v.length,ui:POOLS.ui.v.length},live:SND.live,lat:AC?(AC.outputLatency||AC.baseLatency||0):null,dur:SND.dur,tr:music.tr&&{name:music.tr.name,T0:music.tr.T0,p0:music.tr.p0,bpm:music.tr.bpm}}),
+  buses:()=>({AC,master,sfxBus,musBus,wpnBus}),wtrim:v=>{if(v!==undefined){WTRIM=v;applyVolumes();}return WTRIM;},audioState:()=>AC?AC.state:null,quiet:v=>{if(!outNode)return;try{outNode.disconnect();}catch(e){}if(!v)outNode.connect(AC.destination);},
   snd:()=>({ok:SND.ok,keys:Object.keys(SND.clips).length,clips:Object.values(SND.clips).reduce((a,b)=>a+b.length,0),decoded:Object.keys(SND.trk).filter(k=>SND.trk[k].buf),cur:music.tr&&music.tr.name,bpm:music.tempo(),pos:+music.pos.toFixed(2),live:SND.live,mode:music.mode}),
   smp:(k,g)=>smp(k,0,g||1),audioTest:()=>{audioInit();const out={};for(const n of ['shot','nail','blast','slash','whoosh','zap','bell','fire','hit','kill','soul','coin','hurt','dash','level','pick','chest','fuse','bomb','dead','warn','boss','glass','click','card','reroll','set','lamp']){slast[n]=0;try{sfx(n);out[n]=1;}catch(e){out[n]=String(e);}}
     for(const m of ['menu','calm','hot','boss']){music.mode=m;try{for(let st=0;st<64;st++)music.play(st,AC.currentTime+st*.005);out[m]=1;}catch(e){out[m]=String(e);}}return {state:AC&&AC.state,out};},  lamps:()=>LAMPS,souls:()=>souls,coins:()=>coins,chests:()=>chests,pickups:()=>pickups,eprojs:()=>eprojs,fusionsReady,partnerOf,RECIPE,PASSIVES,META,metaCost,recompute,dropPickup,enemies:()=>enemies};
