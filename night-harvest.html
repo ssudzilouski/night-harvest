@@ -945,18 +945,29 @@ async function sndInit(){if(SND.started||!AC)return;SND.started=1;if(!sndBytes()
 function sndTrack(name){const t=SND.trk[name];if(t)return t.buf?t:null;const m=SND.idx&&SND.idx.music[name];if(!m||!SND.raw)return null;
   const T=SND.trk[name]={...m,buf:null};sndDec(m.r).then(b=>{if(SND.trk[name]!==T)return;if(b){T.buf=b;music.want();}else delete SND.trk[name];});return null;}
 // play a clip: a random take, a slight random pitch, at most ~28 at once
-function smp(k,delay,gain,rate,to){const a=SND.clips[k];if(!a||!a.length||SND.live>28||!AC)return false;
+function smp(k,delay,gain,rate,to,pan,rev){const a=SND.clips[k];if(!a||!a.length||SND.live>28||!AC)return false;
   const s=AC.createBufferSource(),g=AC.createGain();s.buffer=a[Math.floor(Math.random()*a.length)];
-  s.playbackRate.value=(rate||1)*(1+(Math.random()-.5)*.08);g.gain.value=gain;s.connect(g);g.connect(to||sfxBus);
-  s.start(AC.currentTime+(delay||0));SND.live++;s.onended=()=>{SND.live--;try{g.disconnect();}catch(e){}};return true;}
+  s.playbackRate.value=(rate||1)*(1+(Math.random()-.5)*.08);g.gain.value=gain;s.connect(g);let out=g,p=null;
+  if(pan&&AC.createStereoPanner){p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}
+  out.connect(to||sfxBus);if(rev)sendRev(out,rev,to||sfxBus);
+  s.start(AC.currentTime+(delay||0));SND.live++;s.onended=()=>{SND.live--;try{g.disconnect();if(p)p.disconnect();}catch(e){}};return true;}
 // graveyard wind under everything (a sound effect, so the Sounds switch turns it off)
 let ambSrc=null;function ambStart(){if(ambSrc||!SND.clips.amb||!SND.clips.amb.length)return;const s=AC.createBufferSource(),g=AC.createGain();
   s.buffer=SND.clips.amb[0];s.loop=true;g.gain.value=.5;s.connect(g);g.connect(sfxBus);s.start();ambSrc=s;}
 // a weapon's shot on the beat: its clip layers, a touch louder with its level; a bell for the bells
-function wvoice(w,d,second){const t=AC.currentTime+d;if(w.lastV&&t-w.lastV<.11)return false;
-  const lv=(.85+.05*Math.min(8,w.lvl||1))*.6;   // weapon shots sit under the music
+// each weapon's part in the drum section over the loop, and how loud that part sits
+const ROLE={shotgun:'kick',mine:'kick',ballista:'kick',beacon:'kick',revolver:'snare',crossbow:'snare',
+  nailgun:'hat',turret:'hat',gatling:'hat',knives:'hat',cleaver:'perc',sickle:'perc',saw:'perc',shovel:'perc',scythe:'perc',molotov:'perc',
+  tesla:'perc',icewand:'perc',ghost:'perc',poltergeist:'perc',dragon:'perc',rocket:'perc',battery:'perc',
+  bell:'bell',knell:'bell',lantern:'pad',skulls:'pad',grinder:'pad',spotlight:'pad',carousel:'pad'};
+const RGAIN={kick:1.1,snare:1,hat:.6,perc:.85,bell:1,pad:.8};
+function band(w,d,s,second){const t=AC.currentTime+d;if(w.lastV&&t-w.lastV<.09)return false;
+  const role=ROLE[w.id]||'perc',sm=((s%16)+16)%16,acc=sm===0?1.25:sm%4===0?1.05:(role==='hat'&&sm%2)?.75:.92;   // the downbeat loudest, odd hats softest
+  const lv=(.85+.05*Math.min(8,w.lvl||1))*.6*(RGAIN[role]||1)*acc;   // weapon shots sit under the music
+  // where the weapon is around the hero as the camera sees it: a shot on the left is heard on the left
+  const y=(G.vk||0)>.5?(G.camYaw||0):0,rx=((w.wx||P.x)-P.x)*Math.cos(y)+((w.wz||P.z)-P.z)*Math.sin(y),pan=clamp(rx/2.4,-1,1)*.55;
   if(!second&&(w.id==='bell'||w.id==='knell')){const f=w.id==='knell'?196:294;[1,2.76,5.4,8.93].forEach((m,i)=>tone(f*m,(w.id==='knell'?2.2:1.5)/(i+1),'sine',(w.id==='knell'?.15:.11)*lv/(i+1),0,d,{rev:.6}));w.lastV=t;return true;}
-  const L=(second?WV2:WV)[w.id];if(!L)return false;let any=false;for(const [k,g,r] of L)any=smp(k,d,g*lv,r||1)||any;if(any)w.lastV=t;return any;}
+  const L=(second?WV2:WV)[w.id];if(!L)return false;let any=false;for(const [k,g,r] of L)any=smp(k,d,g*lv,r||1,null,pan,role==='snare'?.12:0)||any;if(any)w.lastV=t;return any;}
 
 // ---------- generative soundtrack ----------
 const NOTE=m=>440*Math.pow(2,(m-69)/12);
@@ -1023,17 +1034,29 @@ function wantFire(w){const st=w.st,R=(st.radius||0)*S.area;let any=false;
     case 'minion':return w.minions.some(g=>g.t&&!g.t.dead&&Math.hypot(g.t.x-g.x,g.t.z-g.z)<g.t.r+1.6);
     case 'mine':return w.mines.length<st.max+S.proj*2;
     default:return true;}}   // turret deploys, beam ticks
-// a weapon's rhythm: its cooldown becomes a step interval on the grid (1, 2, 3, 4, 6, 8, 12, 16... sixteenths at
-// 100 BPM; very fast weapons fire 2-3 times per step), on its own place in the bar. Damage per hit is scaled by the
-// rounding so the weapon keeps its strength. Haste beyond what the tempo takes (x1.4) shortens the interval.
+// a weapon's rhythm (v3.9): its role (kick, snare, hats, off-beat percussion, bell, pad) sets where in the bar it
+// fires; how many hits a bar holds follows its reload (1, 2, 3, 4, 6, 8, 12 or 16; faster weapons hit 2-3 times on
+// a step). Damage per hit is scaled by the rounding so the weapon keeps its strength. When the reload asks for more
+// hits than the role's busiest pattern, the extra hits land on other steps silently, so the groove stays clean.
+const GEN={1:[0],2:[0,8],3:[0,5,11],4:[0,4,8,12],6:[0,3,6,8,11,14],8:[0,2,4,6,8,10,12,14],12:[0,2,3,4,6,7,8,10,11,12,14,15],16:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]};
+const PATS={kick:{1:[0],2:[0,8],3:[0,8,10],4:[0,6,8,10],6:[0,3,6,8,10,14],8:[0,2,4,6,8,10,12,14]},
+  snare:{1:[12],2:[4,12],3:[4,12,15],4:[4,7,12,14],6:[4,7,9,12,14,15],8:[2,4,6,7,10,12,14,15]},
+  hat:{2:[6,14],4:[2,6,10,14],8:[0,2,4,6,8,10,12,14],12:GEN[12],16:GEN[16]},
+  perc:{1:[6],2:[3,11],3:[3,6,11],4:[3,6,11,14],6:[1,3,6,9,11,14],8:[1,3,5,7,9,11,13,15]},
+  bell:{1:[0],2:[0,8],4:[0,4,8,12]},pad:{1:[0],2:[0,8]}};
+const DENS=[1,2,3,4,6,8,12,16];
 const IVS=[1,2,3,4,6,8,12,16,24,32,48,64];
 const OFFS={revolver:4,knives:2,tesla:2,molotov:8,shovel:6,icewand:2,ghost:2,rocket:10,sickle:8,turret:1,poltergeist:1,ballista:4,dragon:2,battery:4};
-function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=music.tr?(S.atkSpd||1):Math.max(1,(S.atkSpd||1)/1.4);w.iv2=0;w.multi=1;
-  if(t==='orbit'){w.iv=0;w.comp=1;return;}
-  const q=sec=>{const x=sec/hx/STP;if(x<.75)return {iv:1,m:Math.min(3,Math.max(2,Math.round(1/x)))};let b=1;for(const v of IVS)if(Math.abs(Math.log(v/x))<Math.abs(Math.log(b/x)))b=v;return {iv:b,m:1};};
-  const base=t==='aura'||t==='beam'?st.tick:st.cd,a=q(base);w.iv=a.iv;w.multi=a.m;w.off=(OFFS[w.id]||0)%w.iv;
-  if(t==='turret'){const b=q(st.rate);w.iv2=b.iv;w.multi=1;w.comp=b.iv*STP/b.m/(st.rate/hx);}
-  else w.comp=a.iv*STP/a.m/(base/hx);}
+function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=music.tr?(S.atkSpd||1):Math.max(1,(S.atkSpd||1)/1.4),R=PATS[ROLE[w.id]||'perc'];
+  w.iv2=0;w.multi=1;w.pat2=null;w.vpat=null;w.off=0;
+  const keys=Object.keys(R).map(Number),fit=(sec,RR)=>{const n=16*STP*hx/sec,ks=Object.keys(RR).map(Number);let k=16,m=1;
+    if(n>16)m=Math.min(3,Math.max(1,Math.round(n/16)));else{let bd=1e9;for(const v of DENS){const dd=Math.abs(Math.log(v/n));if(dd<bd){bd=dd;k=v;}}}
+    const low=ks.filter(v=>v<=k),kv=low.length?Math.max(...low):Math.min(...ks),pat=RR[k]||[...new Set([...(RR[kv]||[]),...GEN[k]])].slice(0,k);   // the role's own steps always among the hits
+    return {pat:new Set(pat),vpat:RR[kv]!==pat?new Set(RR[kv]):null,cnt:pat.length*m,m,n};};
+  if(t==='orbit'){w.iv=0;w.comp=1;w.pat=null;w.vpat=new Set(R[Math.min(...keys)]);return;}   // orbiting weapons hit on their own; they only play their part
+  const base=t==='aura'||t==='beam'?st.tick:st.cd,a=fit(base,R);w.pat=a.pat;w.vpat=a.vpat;w.multi=a.m;w.iv=Math.max(1,Math.round(16/a.pat.size));
+  if(t==='turret'){const b=fit(st.rate,PATS.hat);w.pat2=b.pat;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
+  else w.comp=a.n/a.cnt;}
 const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   start(){if(!AC||this.on)return;this.on=true;this.last=null;this.sched=Math.floor(this.pos);this.timer=setInterval(()=>this.sync(),20);this.want();},
   stop(){this.on=false;clearInterval(this.timer);},
@@ -1063,12 +1086,13 @@ const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   step(s,t,spb){const d=Math.max(0,t-AC.currentTime),mus=save.music!==false&&save.musicVol>.001,fx=SND.ok&&save.sfx!==false;
     if(mus&&!this.tr)try{this.play(s,t);}catch(e){}
     if(G.state!=='play')return;
-    const [r,c]=this.chord(s);let n=0;   // at most 5 weapon shots start on one step
-    for(const w of P.weapons){if(!w.iv){if(fx&&w.id==='grinder'&&s%8===0&&enemies.length)wvoice(w,d,0);continue;}
-      if(((s-w.off)%w.iv+w.iv)%w.iv===0&&wantFire(w)){(w.sched||(w.sched=new Set())).add(s);
-        if(SND.ok){if(fx&&n<5&&wvoice(w,d,0))n++;}else if(mus&&w.def.type!=='turret'&&w.def.type!=='beam')this.voice(w,d,r,c,spb);}
-      if(w.iv2&&s%w.iv2===0&&w.turrets&&w.turrets.some(u=>u.landed&&nearest(u.x,u.z,w.st.range,null,1))){(w.sched2||(w.sched2=new Set())).add(s);
-        if(SND.ok){if(fx&&n<5&&wvoice(w,d,1))n++;}else if(mus)this.voice(w,d,r,c,spb);}}},
+    const [r,c]=this.chord(s),sm=((s%16)+16)%16;let n=0;   // at most 6 weapon shots start on one step
+    for(const w of P.weapons){
+      if(!w.pat){if(fx&&w.vpat&&w.vpat.has(sm)&&enemies.length&&n<6&&band(w,d,s,0))n++;continue;}
+      if(w.pat.has(sm)&&wantFire(w)){(w.sched||(w.sched=new Set())).add(s);
+        if(SND.ok){if(fx&&(!w.vpat||w.vpat.has(sm))&&n<6&&band(w,d,s,0))n++;}else if(mus&&w.def.type!=='turret'&&w.def.type!=='beam')this.voice(w,d,r,c,spb);}
+      if(w.pat2&&w.pat2.has(sm)&&w.turrets&&w.turrets.some(u=>u.landed&&nearest(u.x,u.z,w.st.range,null,1))){(w.sched2||(w.sched2=new Set())).add(s);
+        if(SND.ok){if(fx&&n<6&&band(w,d,s,1))n++;}else if(mus)this.voice(w,d,r,c,spb);}}},
   voice(w,d,r,c,spb){const v=VOICE[w.id];if(!v)return;w.mk=(w.mk||0)+1;try{v(d,r,c,w.mk,this.gain(w),spb,rich(w.lvl));}catch(e){}},
   // the base track. Menu: a calm theme. In a run it builds up in parts: intro (first 45 s), groove (to 2.5 min), full,
   // and a darker boss part; every 8 bars a cymbal, fills into the next phrase.
@@ -2304,7 +2328,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='3.8';
+const GAME_VER='3.9';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2695,7 +2719,7 @@ function update(dt){
    for(const w of P.weapons){w.fireN=0;w.fire2N=0;if(!w.iv)continue;
      for(let s=G.lastStep+1;s<=cur;s++){
        if(live){if(w.sched&&w.sched.delete(s))w.fireN++;if(w.sched2&&w.sched2.delete(s))w.fire2N++;}
-       else{if(((s-w.off)%w.iv+w.iv)%w.iv===0)w.fireN++;if(w.iv2&&s%w.iv2===0)w.fire2N++;}}
+       else{const sm=((s%16)+16)%16;if(w.pat&&w.pat.has(sm))w.fireN++;if(w.pat2&&w.pat2.has(sm))w.fire2N++;}}
      if(w.sched&&w.sched.size>12)for(const s of w.sched)if(s<=cur)w.sched.delete(s);
      if(w.sched2&&w.sched2.size>12)for(const s of w.sched2)if(s<=cur)w.sched2.delete(s);
      w.cdf=1-(((music.pos-w.off)%w.iv)+w.iv)%w.iv/w.iv;}
