@@ -1565,7 +1565,7 @@ function outline(mesh,w){const g=smoothNormals(mesh.geometry);
   const o=new THREE.Mesh(g,outMat(w));mesh.add(o);return o;}
 function syncOutlines(){for(const [m,o] of OUTS)o.count=m.count;}
 for(const k in ERIG)for(const p of ERIG[k].parts)outline(p.mesh,.05);
-outline(soulMesh,.05);   // a thin dark rim makes the soul gems stand out from the teal grass and stones (v3.7)
+outline(soulMesh,.05);outline(coinMesh,.07);   // coins too (v3.8): the coin is thin, so its rim comes out about as wide as the gems   // a thin dark rim makes the soul gems stand out from the teal grass and stones (v3.7)
 for(const [m,w] of [[ghostMesh,.05],[turretMesh,.05],[mineMesh,.04],[skullMesh,.07],[bladeMesh,.05],[boomMesh,.05],[scytheMesh,.05]])outline(m,w);
 const RING_GEO=new THREE.RingGeometry(.86,1,48).rotateX(-Math.PI/2);
 const DISC_GEO=new THREE.CircleGeometry(1,36).rotateX(-Math.PI/2);
@@ -2304,7 +2304,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='3.7';
+const GAME_VER='3.8';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
