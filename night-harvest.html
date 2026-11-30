@@ -1729,7 +1729,7 @@ function forNear(x,z,r,fn){
   for(let cx=x0;cx<=x1;cx++)for(let cz=z0;cz<=z1;cz++){const a=grid.get(gkey(cx,cz));if(!a)continue;for(let i=0;i<a.length;i++){const e=a[i];if(!e.dead)fn(e);}}
 }
 // vis: only enemies the player can see on the screen (ranged weapons never shoot at something off-screen)
-function nearest(x,z,maxR,skip,vis){let best=null,bd=maxR*maxR;for(const e of enemies){if(e.dead||(skip&&skip.has(e.id))||(vis&&!e.vis))continue;const dx=e.x-x,dz=e.z-z,d=dx*dx+dz*dz;if(d<bd){bd=d;best=e;}}return best;}
+function nearest(x,z,maxR,skip,vis){let best=null,bd=maxR*maxR;for(const e of enemies){if(e.dead||(skip&&skip.has(e.id)))continue;const dx=e.x-x,dz=e.z-z,d=dx*dx+dz*dz;if(vis&&!e.vis&&d>9)continue;if(d<bd){bd=d;best=e;}}return best;}
 function within(x,z,r,vis){const out=[],r2=r*r;for(const e of enemies){if(e.dead||(vis&&!e.vis))continue;const dx=e.x-x,dz=e.z-z;if(dx*dx+dz*dz<r2)out.push(e);}return out;}
 // which enemies are on the screen: the same view as the game camera, worked out from the hero's position, so it also
 // works in the windowless balance runs; the strips under the top and bottom HUD do not count
@@ -2083,7 +2083,11 @@ function updateEnemies(dt){
     e.x+=(vx+e.kx)*dt;e.z+=(vz+e.kz)*dt;const k=Math.min(1,dt*7);e.kx-=e.kx*k;e.kz-=e.kz*k;
     e.yaw=Math.atan2(dx,dz);
     if(e.spawnT>0)e.spawnT-=dt;
-    if(d<e.r+.55&&e.atkCd<=0&&!stun&&!frozen&&!(e.spawnT>0)){e.atkCd=.8;damagePlayer(e.dmg,e.boss?'boss':e.elite?'elite':e.type);}
+    if(d<e.r+.55&&e.atkCd<=0&&!stun&&!frozen&&!(e.spawnT>0)){e.atkCd=.8;damagePlayer(e.dmg,e.boss?'boss':e.elite?'elite':e.type);
+      if(!e.boss){e.touchN=(G.t-(e.touchT===undefined?-9:e.touchT)<4?(e.touchN||0):0)+1;e.touchT=G.t;const big=e.touchN>=3,sh=(big?20:7)/Math.max(1,e.mass||1);
+        e.kx-=dx*sh;e.kz-=dz*sh;e.stunT=Math.max(e.stunT||0,big?.6:.2);if(big){e.touchN=0;if(!G.auto)ringFx(e.x,e.z,.2,1.6,.25,0xffffff,.5);}}}
+    // the hero's body is solid: an enemy stops at its edge instead of walking into the model
+    {const ex=e.x-P.x,ez=e.z-P.z,ed=Math.hypot(ex,ez),min=e.r+.45;if(ed<min&&!e.dead){const k=ed>.001?min/ed:0;if(k){e.x=P.x+ex*k;e.z=P.z+ez*k;}else{e.x=P.x+min;}}}
   }
   buildGrid();
   // soft separation inside each grid cell so the horde does not collapse into one point
@@ -2299,7 +2303,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='3.5';
+const GAME_VER='3.6';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2727,7 +2731,7 @@ function updCorpses(dt){for(let i=CORPSES.length-1;i>=0;i--){const c=CORPSES[i];
 const PICK_GLOW={heal:0xff4f6a,magnet:0x4fa8ff,bomb:0xff8a2a,rage:0xffe14d,freeze:0x8fe6ff};
 // ---------- camera: from above or behind the hero (v2.5), and the opening shot of every run ----------
 // G.vk blends the two views (0 = above, 1 = behind), so switching in a run is a short flight, not a cut.
-const TPS={dist:7.4,pitch:.34,h:1.25,ahead:4,vis:17,fogN:14,fogF:46};
+const TPS={dist:7.4,pitch:.34,h:1.25,ahead:4,frame:.2,vis:17,fogN:14,fogF:46};   // frame: the hero's place below the middle, in half-screens
 const INTRO_T=2.6;
 const tpsOn=()=>save.view==='tps';
 const _cp=new THREE.Vector3(),_cl=new THREE.Vector3(),_tp=new THREE.Vector3(),_tl=new THREE.Vector3();
@@ -2744,7 +2748,9 @@ function topPose(pos,look,cx,cz){const tz=cz+camBack;pos.set(cx,.6+camD*CAM_SIN,
 // an upright phone looks more steeply down from further back, so the ground (not the sky) fills its tall screen
 const tpsBase=()=>W<H?{pitch:.6,dist:9,fov:62}:{pitch:TPS.pitch,dist:TPS.dist,fov:56};
 function tpsPose(pos,look){const y=G.camYaw||0,fx=Math.sin(y),fz=-Math.cos(y),b=tpsBase(),p=clamp(b.pitch+(G.camPitchO||0),.1,.95),d=b.dist;
-  pos.set(P.x-fx*d*Math.cos(p),TPS.h+d*Math.sin(p),P.z-fz*d*Math.cos(p));look.set(P.x+fx*TPS.ahead,1.3,P.z+fz*TPS.ahead);}
+  pos.set(P.x-fx*d*Math.cos(p),TPS.h+d*Math.sin(p),P.z-fz*d*Math.cos(p));
+  const hd=Math.atan2(pos.y-.9,d*Math.cos(p)),a=Math.max(.02,hd-Math.atan(TPS.frame*Math.tan(b.fov*Math.PI/360)));   // look down a little less steeply than at the hero
+  look.set(pos.x+fx*50,pos.y-Math.tan(a)*50,pos.z+fz*50);}
 // the hero's facing that means "forward" for the current view (up the screen from above, away from the camera behind)
 const fwdYaw=()=>{const y=G.camYaw||0;return Math.atan2(Math.sin(y),-Math.cos(y))-1e-3;};
 function introTick(dt){const I=G.intro;I.t+=dt;
