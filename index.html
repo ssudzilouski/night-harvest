@@ -1365,7 +1365,7 @@ const wgeo=id=>{if(!wgeoCache[id]){const m=modelParts('weapon_'+id);wgeoCache[id
 // back to an outlined emoji so nothing is ever blank.
 const ICON={};
 const ICON_EMOJI={hp:'❤️',regen:'🍵',speed:'👢',dmg:'🪨',haste:'☕',area:'🔍',magnet:'🧲',xp:'📖',crit:'🐇',armor:'🛡️',proj:'🎯',anvil:'⚒️',coin:'🪙',dice:'🎲',candle:'🕯️',bomb:'💣',bolt:'⚡',snow:'❄️',skull:'💀',soul:'👻'};
-const UPRIGHT=new Set(['lantern','tesla','molotov','bell','skulls','ghost','turret','mine','beacon','knell','carousel','battery']);
+const UPRIGHT=new Set(['lantern','tesla','molotov','bell','skulls','ghost','turret','mine','beacon','knell','battery']);
 function makeIcons(){
   const S=256,RS=320;let r;   // icons are 256 px (sharp on 3x phone screens); models are drawn at 320 px and cropped
   try{r=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});}catch(e){r=null;}
@@ -1397,13 +1397,15 @@ function makeIcons(){
   const diag=new THREE.Matrix4().makeBasis(new THREE.Vector3(0,0,-1),new THREE.Vector3(-.7071,.7071,0),new THREE.Vector3(.7071,.7071,0));
   const tilt=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(.28,-.38,0,'YXZ'));
   const stand=new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(.32,-.55,0,'YXZ'));
+  // flat blades (their face lies in the ground plane) are rolled a quarter turn first, so the icon shows the face
+  const FLATI=new Set(['sickle','shovel','scythe','crossbow','ballista','carousel']),roll=new THREE.Matrix4().makeRotationZ(Math.PI/2);
   const shoot=(geo,mat,upright)=>{
     holder.clear();holder.scale.setScalar(1);holder.position.set(0,0,0);holder.updateMatrixWorld(true);const m=new THREE.Mesh(geo,mat);holder.add(m);
-    m.matrixAutoUpdate=false;m.matrix.copy(upright?stand:new THREE.Matrix4().multiplyMatrices(tilt,diag));m.updateMatrixWorld(true);
-    _b.setFromObject(m);_b.getSize(_bx);const s=(upright?1.62:1.78)/Math.max(_bx.x,_bx.y,.01);const c=_b.getCenter(new THREE.Vector3());
+    m.matrixAutoUpdate=false;m.matrix.copy(upright===true?stand:new THREE.Matrix4().multiplyMatrices(tilt,diag));if(upright==='flat')m.matrix.multiply(roll);m.updateMatrixWorld(true);
+    _b.setFromObject(m);_b.getSize(_bx);const s=(upright===true?1.62:1.78)/Math.max(_bx.x,_bx.y,.01);const c=_b.getCenter(new THREE.Vector3());
     holder.scale.setScalar(s);holder.position.set(-c.x*s,-c.y*s,-c.z*s);holder.updateMatrixWorld(true);
     r.render(sc,cam);return sticker(fit(r.domElement,RS));};
-  for(const id in WEAPONS){try{const w=wgeo(id);ICON['w:'+id]=r?shoot(w.geo,w.mat,UPRIGHT.has(id)):emojiIcon(WEAPONS[id].icon);}catch(e){ICON['w:'+id]=emojiIcon(WEAPONS[id].icon);}}
+  for(const id in WEAPONS){try{const w=wgeo(id);ICON['w:'+id]=r?shoot(w.geo,w.mat,UPRIGHT.has(id)||(FLATI.has(id)&&'flat')):emojiIcon(WEAPONS[id].icon);}catch(e){ICON['w:'+id]=emojiIcon(WEAPONS[id].icon);}}
   for(const id in ICON_EMOJI){const mp=modelParts('icon_'+id);try{ICON['i:'+id]=r&&mp?shoot(mp[0].geo,MATB,true):emojiIcon(ICON_EMOJI[id]);}catch(e){ICON['i:'+id]=emojiIcon(ICON_EMOJI[id]);}}
   try{ICON['i:chest']=r?shoot(chestGeo,chestMat,true):emojiIcon('🧰');}catch(e){ICON['i:chest']=emojiIcon('🧰');}
   if(r){r.dispose();if(r.forceContextLoss)r.forceContextLoss();}
@@ -1827,11 +1829,12 @@ function updateWeapons(dt){
         w.turrets=w.turrets.filter(u=>u.life>0);
         break;}
       case 'mine':{
-        if(w.cd<=0){w.cd=wCd(w);if(w.mines.length<st.max+S.proj*2)w.mines.push({x:P.x+rnd(-.4,.4),z:P.z+rnd(-.4,.4),arm:.5});}
         const R=st.radius*S.area;
+        if(w.cd<=0){w.cd=wCd(w);if(w.mines.length<st.max+S.proj*2){const m={x:P.x+rnd(-.4,.4),z:P.z+rnd(-.4,.4),arm:.5};w.mines.push(m);if(!G.auto)ringFx(m.x,m.z,.3,R,.5,0xff6a4a,.75);}}
         for(const m of w.mines){m.arm-=dt;if(m.arm>0)continue;
           if(Math.hypot(m.x-P.x,m.z-P.z)>45){m.dead=true;continue;}
           let hit=false;forNear(m.x,m.z,2.6,e=>{if(!hit&&Math.hypot(e.x-m.x,e.z-m.z)<e.r+1.1)hit=true;});
+          if(!G.auto){let near=false;forNear(m.x,m.z,R+1,e=>{if(!near&&Math.hypot(e.x-m.x,e.z-m.z)<R+e.r*.5)near=true;});m.near=near;}
           if(hit){m.dead=true;explode(m.x,m.z,R,wDmg(w),st.kb,w);}}
         w.mines=w.mines.filter(m=>!m.dead);
         break;}
@@ -1884,6 +1887,8 @@ function updateWeapons(dt){
     if(w.swingT>0){w.swingT-=dt;const u=1-Math.max(0,w.swingT)/.2,e=1-Math.pow(1-u,3),a=w.swingA-w.swingArc/2+w.swingArc*e,r=w.swingR*.62;mx=P.x+Math.sin(a)*r;mz=P.z+Math.cos(a)*r;my=1;m.rotation.y=a;}
     else m.rotation.y+=angDiff(yaw,m.rotation.y)*Math.min(1,dt*16);
     if(w.recoil>0){w.recoil=Math.max(0,w.recoil-dt*3);mx-=Math.sin(w.aim)*w.recoil;mz-=Math.cos(w.aim)*w.recoil;}
+    if(G.vk>.01){const cy=G.camYaw||0,fx=Math.sin(cy),fz=-Math.cos(cy),ox=mx-P.x,oz=mz-P.z,b=-(ox*fx+oz*fz);
+      if(b>0){const sd=(ox*-fz+oz*fx)>=0?1:-1,k=easeIO(Math.min(1,G.vk));mx+=(fx*b+(-fz)*sd*b*.85)*k;mz+=(fz*b+fx*sd*b*.85)*k;}}
     m.position.set(mx,my,mz);
     const kick=w.iv>=3?clamp(w.cdf||0,0,1):0;m.scale.setScalar((w.def.super?2:1.6)*(1+kick*kick*.25));
   }
@@ -2190,7 +2195,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='2.8';
+const GAME_VER='2.9';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2714,7 +2719,11 @@ function sync(dt){
       if(u.mf>0){const c=rgb(st.col||0x9dff8a);G1.sprite(u.x+Math.sin(u.yaw)*1,.9,u.z+Math.cos(u.yaw)*1,1.2,1.2,0,c[0],c[1],c[2],1);}
       if(Math.floor(t*3+u.x)%2===0)G1.sprite(u.x,1.35,u.z,.35,.35,0,.6,1,.5,1);}
     if(w.mines)for(const m of w.mines){if(nm>=40)break;dummy.position.set(m.x,0,m.z);dummy.rotation.set(0,0,0);dummy.scale.setScalar(1);dummy.updateMatrix();mineMesh.setMatrixAt(nm++,dummy.matrix);
-      if(m.arm<=0){const on=Math.floor(t*4+m.x)%2===0;G1.sprite(m.x,.35,m.z,on?.9:.5,on?.9:.5,0,1,.2,.2,on?1:.5);}}
+      if(m.arm<=0){const on=Math.floor(t*4+m.x)%2===0;G1.sprite(m.x,.35,m.z,on?.9:.5,on?.9:.5,0,1,.2,.2,on?1:.5);}
+      // the blast radius on the ground: the bright line of the ring sits on the radius (ring texture peaks at .86 of its half-size)
+      {const R=st.radius*S.area,k=m.arm>0?1-m.arm/.5:1,d=R*2.33*(.25+.75*k),pu=.5+.5*Math.sin(t*5+m.x*3),hot=m.near;
+        LG.ring.flat(m.x,.05,m.z,0,d,d,1,hot?.25:.42,hot?.2:.3,(hot?.5:.2)+(hot?.25:.08)*pu);
+        if(hot)LG.gglow.flat(m.x,.04,m.z,0,R*2.2,R*2.2,1,.2,.15,.12+.06*pu);}}
     if(w.def.type==='beam'){const L=st.len*Math.sqrt(S.area),c=rgb(st.col),fl=1+Math.sin(t*40)*.12;
       for(let j=0;j<st.count;j++){const ba=w.ang+j*TAU/st.count,bx=P.x+Math.sin(ba)*L/2,bz=P.z+Math.cos(ba)*L/2;
         ST.flat(bx,.95,bz,ba,L,st.wid*4*fl,c[0],c[1],c[2],.8);ST.flat(bx,1,bz,ba,L,st.wid*1.2,1,1,1,.85);
