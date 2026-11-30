@@ -838,14 +838,14 @@ if(!HEROES[save.hero]||!save.unlocked[save.hero])save.hero='digger';
 // Everything is synthesized in WebAudio, no files: sound effects with layered oscillators and filtered noise, and a
 // generative soundtrack in D harmonic minor whose layers build up with the night (calm menu, then pulse, then drums,
 // a darker mode while the boss is alive). Music and sound effects have their own volume and can be switched off.
-let outNode=null,AC=null,master=null,sfxBus=null,musBus=null,wpnBus=null,revIn=null,revMus=null,noiseBuf=null,distCurve=null;const slast={};
+let outNode=null,AC=null,master=null,sfxBus=null,musBus=null,wpnBus=null,synBus=null,synRev=null,synDly=null,synDlyT=null,musLP=null,revIn=null,revMus=null,noiseBuf=null,distCurve=null;const slast={};
 function audioInit(){
   if(AC){if(AC.state==='suspended')AC.resume();return;}
   try{
     AC=new (window.AudioContext||window.webkitAudioContext)();
     const comp=AC.createDynamicsCompressor();comp.threshold.value=-16;comp.knee.value=10;comp.ratio.value=4;comp.attack.value=.003;comp.release.value=.25;
-    master=AC.createGain();master.gain.value=.9;master.connect(comp);comp.connect(AC.destination);outNode=comp;
-    sfxBus=AC.createGain();sfxBus.connect(master);wpnBus=AC.createGain();wpnBus.connect(sfxBus);musBus=AC.createGain();musBus.gain.value=0;musBus.connect(master);
+    master=AC.createGain();master.gain.value=.9;master.connect(comp);const lim=AC.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;comp.connect(lim);lim.connect(AC.destination);outNode=lim;
+    sfxBus=AC.createGain();sfxBus.connect(master);wpnBus=AC.createGain();wpnBus.connect(sfxBus);musBus=AC.createGain();musBus.gain.value=0;musLP=AC.createBiquadFilter();musLP.type='lowpass';musLP.frequency.value=20000;musLP.Q.value=.5;musBus.connect(musLP);musLP.connect(master);synInitBus();
     const rv=AC.createConvolver(),len=Math.floor(AC.sampleRate*2.6),ib=AC.createBuffer(2,len,AC.sampleRate);
     for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);}
     rv.buffer=ib;
@@ -860,7 +860,10 @@ function audioInit(){
 // music and sound effects each have an on/off switch and a volume (settings); the music ducks under menus
 function applyVolumes(){if(!AC)return;const t=AC.currentTime;
   sfxBus.gain.setTargetAtTime(save.sfx===false?0:(SND.ok?.5:.6)*save.sfxVol,t,.03);wpnBus.gain.setTargetAtTime(AB('pats')?WTRIM:1,t,.03);
-  musBus.gain.setTargetAtTime(save.music===false?0:(SND.ok?.85:.75)*save.musicVol*(G.state==='pause'||G.state==='levelup'||G.state==='reveal'?.4:1),t,.25);}
+  // v4.1: in a run the loop is a softer backing, so the weapons' parts stand out (the user's choice in the sound lab)
+  const soft=AB('soft')&&G.state!=='menu'&&G.state!=='dead'&&G.state!=='board';
+  musBus.gain.setTargetAtTime(save.music===false?0:(SND.ok?.85:.75)*save.musicVol*(G.state==='pause'||G.state==='levelup'||G.state==='reveal'?.4:1)*(soft?.6:1),t,.25);
+  if(musLP)musLP.frequency.setTargetAtTime(soft?1600:20000,t,.25);}
 const sendRev=(g,amt,to)=>{if(amt){const s=AC.createGain();s.gain.value=amt;g.connect(s);s.connect(to===musBus?revMus:revIn);}};
 // one oscillator voice: o = {to, rev, attack, filt (lowpass Hz), ft (filter type), q, sweep (filter target), dist, vib}
 function tone(f,dur,type,vol,slide,delay,o){
@@ -926,8 +929,8 @@ function sfx(n){
 const SND={ok:false,started:0,clips:{},raw:null,idx:null,trk:{},live:0,dur:{}};
 // v4.0 (sound council, 30.11.2026): every audible change has an A/B switch in the dev panel; A is exactly v3.9.
 // Outside the dev mode the game always plays B. A blind test hides which variant is "1" and which is "2".
-const AB_DEF={base:1,pats:1,snare:0,spot:1,click:0,bars:0};
-const AB_T={base:'Основа',pats:'Партии',snare:'Малый'},AB_N={base:['как в 3.9','новая'],pats:['как в 3.9','новые'],snare:['на 2 и 4','только на 4']};
+const AB_DEF={base:1,pats:1,snare:0,spot:1,click:0,bars:0,voice:1,soft:1};
+const AB_T={base:'Основа',pats:'Партии',snare:'Малый',voice:'Звуки',soft:'Подложка'},AB_N={base:['как в 3.9','новая'],pats:['как в 3.9','новые'],snare:['на 2 и 4','только на 4'],voice:['записи 4.0','синтезаторы 4.1'],soft:['как раньше','мягче']};
 let WTRIM=1.15;   // B's weapon level, matched to A by measurement (two loadouts, 30.11.2026: B was 0.6-1.75 dB quieter), so loudness does not decide the test
 function AB(k){if(!save.dev)return AB_DEF[k];const B=save.abBlind;if(B&&B.k===k)return B.cur===1?B.m:1-B.m;const a=save.ab;return a&&a[k]!==undefined?a[k]:AB_DEF[k];}
 // separate voice pools, so the crowd's hits can no longer take the weapons' places; a full pool fades out its oldest voice
@@ -991,8 +994,166 @@ function band(w,d,s,second){const t=AC.currentTime+d;if(w.lastV&&t-w.lastV<.09)r
   const lv=lf*.6*(RGAIN[role]||1)*acc;   // weapon shots sit under the music
   // where the weapon is around the hero as the camera sees it: a shot on the left is heard on the left
   const y=(G.vk||0)>.5?(G.camYaw||0):0,rx=((w.wx||P.x)-P.x)*Math.cos(y)+((w.wz||P.z)-P.z)*Math.sin(y),pan=clamp(rx/2.4,-1,1)*.55;
+  if(AB('pats')&&AB('voice')){const r=synHit(w,d,s,second,acc,pan*(role==='kick'||role==='pad'||role==='bell'?.3:1));
+    if(r!==null){if(r){w.lastV=t;if(window.NH&&NH.vlog)NH.vlog.push([s,w.id,second?1:0,t]);}return r;}}
   if(!second&&(w.id==='bell'||w.id==='knell')){const f=w.id==='knell'?196:294;[1,2.76,5.4,8.93].forEach((m,i)=>tone(f*m,(w.id==='knell'?2.2:1.5)/(i+1),'sine',(w.id==='knell'?.15:.11)*lv/(i+1),0,d,{rev:.6,to:wpnBus}));w.lastV=t;if(window.NH&&NH.vlog)NH.vlog.push([s,w.id,0,t]);return true;}
   const L=(second?WV2:WV)[w.id];if(!L)return false;let any=false;for(const [k,g,r] of L)any=smp(k,d,g*lv,r||1,wpnBus,pan,role==='snare'?.12:0,'wpn')||any;if(any){w.lastV=t;if(window.NH&&NH.vlog)NH.vlog.push([s,w.id,second?1:0,t]);}return any;}
+
+// ---------- v4.1: every weapon has its own electronic voice ----------
+// The user picked one sound for each of the 30 weapons in the sound lab (30.11.2026). Each voice is built once with an
+// OfflineAudioContext (oscillators, filters, overdrive) for the notes of the current loop's chords; a hit plays the
+// chord note that fits its bar (bass: the root, arpeggio: the chord tones in turn, melody: a short motif, pad: the chord).
+// Until a voice is ready the weapon keeps its recorded clip.
+const VOICE_OF={shotgun:'wobble',mine:'subdrop',ballista:'reese',beacon:'b808',revolver:'gsnare',crossbow:'lasersnare',
+  nailgun:'pluck',knives:'shaker',turret:'tick',gatling:'ghats',cleaver:'acid',saw:'buzz',sickle:'crystal',shovel:'tom',
+  molotov:'fire',tesla:'buzz',icewand:'fmpluck',ghost:'vox',rocket:'riser',dragon:'buzz',scythe:'vox',poltergeist:'vox',
+  battery:'tick',bell:'fmbell',knell:'darkbell',lantern:'drone',skulls:'choir',grinder:'arppad',spotlight:'arppad',carousel:'sweep'};
+// the loops' chords bar by bar, measured earlier (run: B minor, 49 bars; boss: C minor, bars 3-26 of the track = its loop)
+const CHORDS={
+  m_run:'Bm G Bm G G G G G Bm G Bm G D G D G D G D G D G D G G Bm G Bm G Bm G Bm G Bm G G G G G Bm G Bm G D G D G D G'.split(' '),
+  m_boss:'Eb Cm G Ab G G G Ab G Ab G Ab G G G Ab Ab Ab Ab Ab Ab Ab Ab Cm'.split(' ')};
+const PCS={Bm:[11,2,6],G:[7,11,2],D:[2,6,9],Ab:[8,0,3],Cm:[0,3,7],Eb:[3,7,10]};
+const chTones=(ch,lo,hi)=>{const out=[];for(let n=lo;n<=hi;n++)if(PCS[ch].includes(n%12))out.push(n);return out;};
+const chRoot=(ch,lo)=>{let n=lo;while(n%12!==PCS[ch][0])n++;return n;};
+// what each sound plays: bass / root / arp / mel / bell / pad / drum, its octave, its tempo-echo send, its length
+const SYNP={wobble:{k:'bass'},subdrop:{k:'bass',len:1.05},reese:{k:'bass'},b808:{k:'bass',len:1.3},gsnare:{k:'drum'},lasersnare:{k:'drum'},
+  pluck:{k:'arp',dly:.38},shaker:{k:'drum'},tick:{k:'drum'},ghats:{k:'drum',pat:'glitch'},acid:{k:'mel',oct:-12,dly:.16},buzz:{k:'arp',oct:-12},
+  crystal:{k:'arp',oct:12,dly:.2},tom:{k:'root',oct:-12},fire:{k:'bass',oct:12},fmpluck:{k:'mel'},vox:{k:'mel',oct:-12},riser:{k:'mel',oct:-12},
+  fmbell:{k:'mel',dly:.22,len:1.5},darkbell:{k:'bell',oct:-12,len:2.5},drone:{k:'pad',oct:-12,len:2.9},choir:{k:'pad',len:2.3},arppad:{k:'pad',len:2.8},sweep:{k:'drum',pat:'half',len:1.5}};
+const SARP=[0,1,2,3,2,1,0,1,2,3,4,3],SMEL=[3,1,2,0,2,3,1,0];
+// the notes of one hit: i = the hit's place in the bar, n = hits the weapon voices per bar
+function synNotes(ins,sm,ch,i,n,vel,spb){const P=SYNP[ins],o=P.oct||0;
+  switch(P.k){
+    case 'drum':if(P.pat==='glitch'&&(sm===7||sm===15))return [[0,vel,0],[0,vel*.55,spb/4],[0,vel*.7,spb/2],[0,vel*.5,3*spb/4]];   // a stutter twice a bar
+      if(P.pat==='half')return i===0?[[0,vel,8*spb]]:[];   // a riser that lands on the next downbeat
+      return [[0,vel,0]];
+    case 'bass':{const r=chRoot(ch,35)+o;return [[n>=3&&i===n-1?r+12:r,vel,0]];}
+    case 'root':return [[chRoot(ch,52)+o,vel,0]];
+    case 'arp':{const t=chTones(ch,59,74);return [[t[SARP[i%12]%t.length]+o,vel,0]];}
+    case 'mel':{const t=chTones(ch,64,80);return [[t[SMEL[i%8]%t.length]+o,vel,0]];}
+    case 'bell':{const r=chRoot(ch,60)+o;return [[r,vel,0],[r+7,vel*.5,0]];}
+    case 'pad':return i===0?chTones(ch,50,62).slice(0,3).map(m=>[m+o,vel,0]):[];}
+  return [];}
+// building blocks of the sounds (an OfflineAudioContext graph)
+const syHz=m=>440*Math.pow(2,(m-69)/12);
+function syShaper(oc,k){const ws=oc.createWaveShaper(),n=2048,c=new Float32Array(n);for(let i=0;i<n;i++){const x=i/(n-1)*2-1;c[i]=Math.tanh(k*x)/Math.tanh(k);}ws.curve=c;ws.oversample='2x';return ws;}
+function syFilt(oc,type,f,q,gain){const b=oc.createBiquadFilter();b.type=type;b.frequency.value=f;if(q!==undefined)b.Q.value=q;if(gain!==undefined)b.gain.value=gain;return b;}
+function syChain(...n){for(let i=0;i<n.length-1;i++)n[i].connect(n[i+1]);return n[n.length-1];}
+function syNoise(oc,dur){const b=oc.createBuffer(1,Math.ceil(dur*oc.sampleRate),oc.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const s=oc.createBufferSource();s.buffer=b;return s;}
+function syOsc(oc,type,f,cents){const o=oc.createOscillator();o.type=type;o.frequency.value=f;if(cents)o.detune.value=cents;return o;}
+function syAmp(oc,a,peak,decayTo,end){const g=oc.createGain();g.gain.setValueAtTime(0,0);g.gain.linearRampToValueAtTime(peak,a);g.gain.exponentialRampToValueAtTime(Math.max(1e-4,decayTo),end);return g;}
+function syRevIR(oc,len,decay){const b=oc.createBuffer(2,Math.ceil(len*oc.sampleRate),oc.sampleRate);for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,decay);}return b;}
+const syGo=(...os)=>t=>os.forEach(o=>{o.start();o.stop(t);});
+// the 24 sounds the user picked (same recipes as the sound lab); T = the loop's tempo {bpm, spb}
+const SYNMK={
+  wobble:(oc,dst,m,T)=>{const f=syHz(m),g=oc.createGain();g.gain.value=.35;for(const c of [-10,10]){const o=syOsc(oc,'sawtooth',f,c);o.connect(g);syGo(o)(.62);}
+    const sq=syOsc(oc,'square',f/2),sqg=oc.createGain();sqg.gain.value=.5;syChain(sq,sqg,g);syGo(sq)(.62);
+    const lp=syFilt(oc,'lowpass',500,9),lfo=syOsc(oc,'sine',T.bpm/60*2),lg=oc.createGain();lg.gain.value=650;lfo.connect(lg);lg.connect(lp.frequency);lp.frequency.value=800;syGo(lfo)(.62);
+    syChain(g,lp,syShaper(oc,2.4),syAmp(oc,.004,1,.001,.6),dst);},
+  subdrop:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sine',f);o.frequency.setValueAtTime(f*4,0);o.frequency.exponentialRampToValueAtTime(f,.22);
+    const g=oc.createGain();g.gain.setValueAtTime(0,0);g.gain.linearRampToValueAtTime(1,.003);g.gain.setValueAtTime(1,.12);g.gain.exponentialRampToValueAtTime(.001,.95);
+    syChain(o,g,syShaper(oc,2.2),dst);syGo(o)(1);const n=syNoise(oc,.12);syChain(n,syFilt(oc,'lowpass',380),syAmp(oc,.002,.5,.001,.1),dst);n.start();},
+  reese:(oc,dst,m)=>{const f=syHz(m),mix=oc.createGain();mix.gain.value=.35;for(const c of [-14,14]){const o=syOsc(oc,'sawtooth',f,c);o.connect(mix);syGo(o)(.6);}
+    const sub=syOsc(oc,'sine',f),sg=oc.createGain();sg.gain.value=.5;syChain(sub,sg,mix);syGo(sub)(.6);
+    const lp=syFilt(oc,'lowpass',2400,3);lp.frequency.setValueAtTime(2400,0);lp.frequency.exponentialRampToValueAtTime(420,.2);syChain(mix,lp,syShaper(oc,1.8),syAmp(oc,.004,1,.001,.5),dst);},
+  b808:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sine',f);o.frequency.setValueAtTime(f*3.2,0);o.frequency.exponentialRampToValueAtTime(f*1.02,.045);o.frequency.exponentialRampToValueAtTime(f,.3);
+    const g=oc.createGain();g.gain.setValueAtTime(0,0);g.gain.linearRampToValueAtTime(1,.003);g.gain.setValueAtTime(1,.09);g.gain.exponentialRampToValueAtTime(.001,1.2);
+    const post=oc.createGain();post.gain.value=.85;syChain(o,g,syShaper(oc,2.6),post,dst);syGo(o)(1.25);
+    const n=syNoise(oc,.02);syChain(n,syFilt(oc,'highpass',1800),syAmp(oc,.0005,.3,.001,.012),dst);n.start();},
+  gsnare:(oc,dst)=>{const body=syOsc(oc,'triangle',200);body.frequency.setValueAtTime(240,0);body.frequency.exponentialRampToValueAtTime(170,.06);
+    const mix=oc.createGain();syChain(body,syAmp(oc,.001,.7,.001,.12),mix);const n=syNoise(oc,.4);syChain(n,syFilt(oc,'bandpass',2200,.6),syAmp(oc,.001,1,.001,.2),mix);syGo(body)(.2);n.start();
+    mix.connect(dst);const cv=oc.createConvolver();cv.buffer=syRevIR(oc,.7,.6);const gate=oc.createGain();gate.gain.setValueAtTime(.9,0);gate.gain.setValueAtTime(.9,.2);gate.gain.linearRampToValueAtTime(0,.235);
+    syChain(mix,cv,syFilt(oc,'highpass',300),gate,dst);},
+  lasersnare:(oc,dst)=>{const n=syNoise(oc,.3);syChain(n,syFilt(oc,'bandpass',1700,.7),syAmp(oc,.001,.9,.001,.16),dst);n.start();
+    const p=syOsc(oc,'square',1900);p.frequency.setValueAtTime(1900,0);p.frequency.exponentialRampToValueAtTime(260,.13);syChain(p,syFilt(oc,'lowpass',5000),syAmp(oc,.001,.28,.001,.14),dst);
+    const b=syOsc(oc,'triangle',210);b.frequency.setValueAtTime(210,0);b.frequency.exponentialRampToValueAtTime(160,.06);syChain(b,syAmp(oc,.001,.6,.001,.1),dst);syGo(p,b)(.2);},
+  pluck:(oc,dst,m)=>{const f=syHz(m),lp=syFilt(oc,'lowpass',7000,4);lp.frequency.setValueAtTime(7000,0);lp.frequency.exponentialRampToValueAtTime(650,.11);
+    const a=syOsc(oc,'sawtooth',f),b=syOsc(oc,'square',f,7),g=oc.createGain();g.gain.value=.4;a.connect(g);b.connect(g);syChain(g,lp,syAmp(oc,.002,1,.001,.36),dst);syGo(a,b)(.4);},
+  shaker:(oc,dst)=>{const n=syNoise(oc,.12),g=oc.createGain();g.gain.setValueAtTime(0,0);g.gain.linearRampToValueAtTime(.9,.012);g.gain.exponentialRampToValueAtTime(.001,.08);
+    syChain(n,syFilt(oc,'highpass',5200),syFilt(oc,'bandpass',8500,.8),g,dst);n.start();},
+  tick:(oc,dst)=>{const o=syOsc(oc,'square',3100),n=syNoise(oc,.05),mix=oc.createGain();o.connect(mix);syChain(n,syFilt(oc,'highpass',5000),syFilt(oc,'peaking',7500,3,8),mix);syGo(o)(.009);n.start();
+    syChain(mix,syShaper(oc,6),syAmp(oc,.0003,1,.001,.04),dst);},
+  ghats:(oc,dst)=>{const mix=oc.createGain();mix.gain.value=.6;for(const f of [205.3,304.4,369.6,522.7,540,800]){const o=syOsc(oc,'square',f*2.1);o.connect(mix);syGo(o)(.06);}
+    syChain(mix,syFilt(oc,'highpass',8000),syFilt(oc,'peaking',11000,1.5,5),syAmp(oc,.0005,1,.001,.035),dst);},
+  acid:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sawtooth',f),lp=syFilt(oc,'lowpass',300,16);lp.frequency.setValueAtTime(300,0);lp.frequency.exponentialRampToValueAtTime(2600,.012);lp.frequency.exponentialRampToValueAtTime(320,.24);
+    const env=oc.createGain();env.gain.setValueAtTime(0,0);env.gain.linearRampToValueAtTime(1,.003);env.gain.setValueAtTime(.85,.18);env.gain.exponentialRampToValueAtTime(.001,.26);
+    syChain(o,lp,syShaper(oc,1.6),env,dst);syGo(o)(.3);},
+  buzz:(oc,dst,m)=>{const f=syHz(m),mix=oc.createGain();mix.gain.value=.5;for(const c of [-20,20]){const o=syOsc(oc,'sawtooth',f,c);o.connect(mix);syGo(o)(.16);}
+    syChain(mix,syShaper(oc,4),syFilt(oc,'bandpass',1300,1),syAmp(oc,.002,1,.001,.13),dst);},
+  crystal:(oc,dst,m)=>{const f=syHz(m),car=syOsc(oc,'sine',f),mod=syOsc(oc,'sine',f*3.01),mg=oc.createGain();mg.gain.setValueAtTime(f*3,0);mg.gain.exponentialRampToValueAtTime(f*.2,.4);syChain(mod,mg,car.frequency);
+    syGo(car,mod)(.7);syChain(car,syAmp(oc,.001,1,.001,.65),dst);},
+  tom:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sine',f*2);o.frequency.setValueAtTime(f*2,0);o.frequency.exponentialRampToValueAtTime(f,.12);syChain(o,syAmp(oc,.001,1,.001,.36),dst);syGo(o)(.4);
+    const n=syNoise(oc,.05);syChain(n,syFilt(oc,'bandpass',1000,1),syAmp(oc,.001,.3,.001,.04),dst);n.start();},
+  fire:(oc,dst,m)=>{const n=syNoise(oc,.45),bp=syFilt(oc,'bandpass',3200,4);bp.frequency.setValueAtTime(3200,0);bp.frequency.exponentialRampToValueAtTime(350,.32);syChain(n,bp,syAmp(oc,.005,1,.001,.38),dst);n.start();
+    const s=syOsc(oc,'sine',syHz(m));syChain(s,syAmp(oc,.005,.5,.001,.35),dst);syGo(s)(.4);},
+  fmpluck:(oc,dst,m)=>{const f=syHz(m),car=syOsc(oc,'sine',f),mod=syOsc(oc,'sine',f*2),mg=oc.createGain();mg.gain.setValueAtTime(f*2.5,0);mg.gain.exponentialRampToValueAtTime(f*.01,.15);syChain(mod,mg,car.frequency);
+    syGo(car,mod)(.45);syChain(car,syAmp(oc,.001,1,.001,.42),dst);},
+  vox:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sawtooth',f),v=syOsc(oc,'sine',5),vg=oc.createGain();vg.gain.value=8;syChain(v,vg,o.detune);const mix=oc.createGain();
+    for(const [fr,q,g] of [[400,6,1],[800,8,.6],[2600,10,.25]]){const b=syFilt(oc,'bandpass',fr,q),gg=oc.createGain();gg.gain.value=g;syChain(o,b,gg,mix);}syGo(o,v)(.6);
+    const e=oc.createGain();e.gain.setValueAtTime(0,0);e.gain.linearRampToValueAtTime(1,.04);e.gain.setValueAtTime(.9,.25);e.gain.exponentialRampToValueAtTime(.001,.58);syChain(mix,e,dst);},
+  riser:(oc,dst,m)=>{const f=syHz(m),o=syOsc(oc,'sawtooth',f*.5);o.frequency.setValueAtTime(f*.5,0);o.frequency.exponentialRampToValueAtTime(f,.12);
+    const lp=syFilt(oc,'lowpass',600,4);lp.frequency.setValueAtTime(600,0);lp.frequency.exponentialRampToValueAtTime(4500,.12);lp.frequency.exponentialRampToValueAtTime(1500,.3);
+    syChain(o,lp,syAmp(oc,.01,1,.001,.32),dst);syGo(o)(.35);const n=syNoise(oc,.15),hp=syFilt(oc,'highpass',500);hp.frequency.setValueAtTime(500,0);hp.frequency.exponentialRampToValueAtTime(6000,.12);
+    syChain(n,hp,syAmp(oc,.04,.25,.001,.14),dst);n.start();},
+  fmbell:(oc,dst,m)=>{const f=syHz(m),car=syOsc(oc,'sine',f),mod=syOsc(oc,'sine',f*3.5),mg=oc.createGain();mg.gain.setValueAtTime(f*4,0);mg.gain.exponentialRampToValueAtTime(f*.05,1.4);
+    syChain(mod,mg,car.frequency);const c2=syOsc(oc,'sine',f*2),mix=oc.createGain();car.connect(mix);syChain(c2,syAmp(oc,.001,.25,.001,.6),mix);syGo(car,mod,c2)(1.5);syChain(mix,syAmp(oc,.002,1,.001,1.45),dst);},
+  darkbell:(oc,dst,m)=>{const f=syHz(m),car=syOsc(oc,'sine',f),mod=syOsc(oc,'sine',f*1.4),mg=oc.createGain();mg.gain.setValueAtTime(f*5,0);mg.gain.exponentialRampToValueAtTime(f*.1,2);syChain(mod,mg,car.frequency);
+    const hum=syOsc(oc,'sine',f/2),hg=oc.createGain();hg.gain.value=.4;const mix=oc.createGain();car.connect(mix);syChain(hum,hg,mix);syGo(car,mod,hum)(2.4);syChain(mix,syAmp(oc,.002,1,.001,2.3),dst);},
+  drone:(oc,dst,m)=>{const f=syHz(m),mix=oc.createGain();mix.gain.value=.35;const a=syOsc(oc,'square',f),b=syOsc(oc,'sawtooth',f/2);a.connect(mix);b.connect(mix);syGo(a,b)(2.9);
+    const lp=syFilt(oc,'lowpass',500,3),l=syOsc(oc,'sine',.35),lg=oc.createGain();lg.gain.value=250;syChain(l,lg,lp.frequency);syGo(l)(2.9);
+    const e=oc.createGain();e.gain.setValueAtTime(0,0);e.gain.linearRampToValueAtTime(1,.4);e.gain.setValueAtTime(1,2.3);e.gain.linearRampToValueAtTime(0,2.85);syChain(mix,lp,e,dst);},
+  choir:(oc,dst,m)=>{const f=syHz(m),mix=oc.createGain();mix.gain.value=.3;for(const c of [-9,0,9]){const o=syOsc(oc,'sawtooth',f,c);
+      for(const [fr,q,g] of [[730,7,1],[1090,8,.5],[2440,10,.2]]){const b=syFilt(oc,'bandpass',fr,q),gg=oc.createGain();gg.gain.value=g;syChain(o,b,gg,mix);}syGo(o)(2.2);}
+    const e=oc.createGain();e.gain.setValueAtTime(0,0);e.gain.linearRampToValueAtTime(1,.12);e.gain.setValueAtTime(1,1.4);e.gain.exponentialRampToValueAtTime(.001,2.1);syChain(mix,e,dst);},
+  arppad:(oc,dst,m,T)=>{const f=syHz(m),mix=oc.createGain();mix.gain.value=.3;for(const c of [-10,10]){const o=syOsc(oc,'sawtooth',f,c);o.connect(mix);syGo(o)(2.8);}
+    const e=oc.createGain();e.gain.setValueAtTime(0,0);for(let s=0;s<16;s++){const t=s*T.spb;e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(1,t+.005);e.gain.setValueAtTime(1,t+T.spb*.55);e.gain.linearRampToValueAtTime(0,t+T.spb*.6);}
+    syChain(mix,syFilt(oc,'lowpass',2600,1),e,dst);},
+  sweep:(oc,dst,m,T)=>{const n=syNoise(oc,1.5),bp=syFilt(oc,'bandpass',300,2);bp.frequency.setValueAtTime(300,0);bp.frequency.exponentialRampToValueAtTime(6000,8*T.spb);
+    const e=oc.createGain();e.gain.setValueAtTime(0,0);e.gain.linearRampToValueAtTime(1,8*T.spb-.02);e.gain.linearRampToValueAtTime(0,8*T.spb+.03);syChain(n,bp,e,dst);n.start();}};
+// voices per (sound, loop) and levels per (weapon, loop); rendered mono at 32 kHz to keep memory low on phones
+const SYN={},SYNG={},SYNR=32000,synKey=(a,b)=>a+'@'+b;
+function synNeeds(ins,trk){const s=new Set();for(const ch of new Set(CHORDS[trk]))for(let i=0;i<16;i++)for(const n of [1,3,16])for(const [m] of synNotes(ins,0,ch,i,n,1,.15))s.add(m);return [...s];}
+async function synRender(ins,m,T){const oc=new OfflineAudioContext(1,Math.ceil((SYNP[ins].len||.8)*SYNR),SYNR);SYNMK[ins](oc,oc.destination,m,T);return await oc.startRendering();}
+function synBuild(ins,trk){const k=synKey(ins,trk);if(SYN[k])return SYN[k].p;const bpm=SND.idx.music[trk].bpm,T={bpm,spb:15/bpm},S=SYN[k]={buf:{},ready:false,ins,trk};
+  S.p=Promise.all(synNeeds(ins,trk).map(async m=>{try{S.buf[m]=await synRender(ins,m,T);}catch(e){}})).then(()=>{S.ready=true;});return S.p;}
+// a weapon's level: its part rendered off-line for 4 bars and set to the loudness the user heard in the lab
+const SROLEDB={kick:0,snare:0,hat:-3,perc:-1,bell:-1,pad:-5},SREV={kick:.03,snare:.12,hat:.08,perc:.14,bell:.2,pad:.12};
+async function synLevel(w,trk){const ins=VOICE_OF[w.id],S=SYN[synKey(ins,trk)],spb=15/SND.idx.music[trk].bpm,role=ROLE[w.id]||'perc',chs=CHORDS[trk],sr=16000,
+  oc=new OfflineAudioContext(1,Math.ceil((64*spb+3.5)*sr),sr);
+  for(let b=0;b<4;b++)for(const [list,sec] of [[w.vl||[],0],[w.vl2||[],1]])list.forEach((sm,i)=>{
+    for(const [m,vel,dl] of synNotes(ins,sm,chs[b%chs.length],i,list.length,accOf({lane:w.lane,own:0},sec?'hat':role,sm,sec),spb)){const bf=S.buf[m];if(!bf)continue;
+      const s=oc.createBufferSource(),g=oc.createGain();s.buffer=bf;g.gain.value=vel;s.connect(g);g.connect(oc.destination);s.start((b*16+sm)*spb+dl);}});
+  const d=(await oc.startRendering()).getChannelData(0);let s=0;for(let i=0;i<d.length;i++)s+=d[i]*d[i];const lv=Math.sqrt(s/d.length);
+  return lv>.002?Math.min(6,.05*Math.pow(10,SROLEDB[role]/20)/lv):.3;}   // safety: a failed render gets a moderate level
+// build the voices of the weapons in hand for the loop that plays; forget the sounds no weapon uses any more
+let synRun=null;
+function synPrepare(){if(!AC||!SND.ok||!SND.idx||!music.tr||!CHORDS[music.tr.name]||!AB('voice'))return;if(synRun)return synRun.then(()=>synPrepare());
+  const trk=music.tr.name,used=new Set(P.weapons.map(w=>VOICE_OF[w.id]));for(const k in SYN)if(!used.has(SYN[k].ins))delete SYN[k];
+  synRun=(async()=>{for(const w of P.weapons.slice()){const ins=VOICE_OF[w.id];if(!ins||!w.vl)continue;await synBuild(ins,trk);const k=synKey(w.id,trk);
+    if(SYNG[k]===undefined){SYNG[k]=-1;try{SYNG[k]=await synLevel(w,trk);}catch(e){SYNG[k]=.3;}}}})().finally(()=>{synRun=null;});}
+// the weapon voices' own bus: a short room and the tempo echo (dotted eighth)
+function synInitBus(){synBus=AC.createGain();synBus.gain.value=1.5;synBus.connect(sfxBus);
+  const sr=AC.sampleRate,len=Math.floor(sr*1.6),ib=AC.createBuffer(2,len,sr);for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<len;i++)d[i]=i<sr*.012?0:(Math.random()*2-1)*Math.pow(1-i/len,3.2)*.6;}
+  synRev=AC.createConvolver();synRev.buffer=ib;const rg=AC.createGain();rg.gain.value=.35;synRev.connect(rg);rg.connect(synBus);
+  synDly=AC.createGain();const dl=AC.createDelay(2),fb=AC.createGain(),dlp=AC.createBiquadFilter();dl.delayTime.value=3*15/88;fb.gain.value=.36;dlp.type='lowpass';dlp.frequency.value=3200;
+  synDly.connect(dl);dl.connect(dlp);dlp.connect(fb);fb.connect(dl);dlp.connect(synBus);synDlyT=dl;}
+function setVl(w){w.vl=[...(w.vpat||w.pat||[])].filter(x=>!w.pat||w.pat.has(x)).sort((a,b)=>a-b);
+  w.vl2=w.pat2?[...(w.vpat2||w.pat2)].filter(x=>w.pat2.has(x)).sort((a,b)=>a-b):null;}
+// play one rendered note in the weapon pool (a full pool fades out its oldest voice)
+function synPlay(b,delay,gain,pan,rev,dly){if(!AC)return false;const PL=AB('base')?POOLS.wpn:null;if(!PL&&SND.live>28)return false;
+  if(PL&&PL.v.length>=PL.max){const o=PL.v.shift();try{const n=AC.currentTime,v=o.g.gain;v.cancelScheduledValues(n);v.setValueAtTime(v.value,n);v.linearRampToValueAtTime(0,n+.01);o.s.stop(n+.02);}catch(e){}}
+  const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=gain;s.connect(g);let out=g,p=null;
+  if(pan&&AC.createStereoPanner){p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}out.connect(synBus);const sends=[];
+  if(rev){const r=AC.createGain();r.gain.value=rev;out.connect(r);r.connect(synRev);sends.push(r);}
+  if(dly){const e=AC.createGain();e.gain.value=dly;out.connect(e);e.connect(synDly);sends.push(e);}
+  s.start(AC.currentTime+Math.max(0,delay));SND.live++;const rec={s,g};if(PL)PL.v.push(rec);
+  s.onended=()=>{SND.live--;if(PL){const i=PL.v.indexOf(rec);if(i>=0)PL.v.splice(i,1);}try{g.disconnect();if(p)p.disconnect();sends.forEach(x=>x.disconnect());}catch(e){}};return true;}
+// one hit in the weapon's voice: null while the voice is not ready (the recorded clip plays instead)
+function synHit(w,d,s,second,accv,pan){const ins=VOICE_OF[w.id],tr=music.tr;if(!ins||!tr||!CHORDS[tr.name])return null;
+  const S=SYN[synKey(ins,tr.name)],g=SYNG[synKey(w.id,tr.name)];if(!S||!S.ready||!(g>0))return null;
+  const sm=((s%16)+16)%16,list=(second?w.vl2:w.vl)||[],i=Math.max(0,list.indexOf(sm)),chs=CHORDS[tr.name],ch=chs[music.lbAt(AC.currentTime+d,s)%chs.length],spb=15/tr.bpm;
+  let any=false;for(const [m,v,dl] of synNotes(ins,sm,ch,i,Math.max(1,list.length),accv,spb)){const b=S.buf[m];if(b)any=synPlay(b,d+dl,v*g,pan,SREV[ROLE[w.id]||'perc'],SYNP[ins].dly||0)||any;}
+  return any;}
 
 // ---------- generative soundtrack ----------
 const NOTE=m=>440*Math.pow(2,(m-69)/12);
@@ -1104,10 +1265,11 @@ function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=
     if(n>16)m=Math.min(3,Math.max(1,Math.round(n/16)));else{let bd=1e9;for(const v of DENS){const dd=Math.abs(Math.log(v/n));if(dd<bd){bd=dd;k=v;}}}
     const low=ks.filter(v=>v<=k),kv=low.length?Math.max(...low):Math.min(...ks),pat=RR[k]||[...new Set([...(RR[kv]||[]),...GEN[k]])].slice(0,k);   // the role's own steps always among the hits
     return {pat:new Set(pat),vpat:RR[kv]!==pat?new Set(RR[kv]):null,cnt:pat.length*m,m,n};};
-  if(t==='orbit'){w.iv=0;w.comp=1;w.pat=null;w.vpat=new Set(R[Math.min(...keys)]);return;}   // orbiting weapons hit on their own; they only play their part
+  if(t==='orbit'){w.iv=0;w.comp=1;w.pat=null;w.vpat=new Set(R[Math.min(...keys)]);setVl(w);return;}   // orbiting weapons hit on their own; they only play their part
   const base=t==='aura'||t==='beam'?st.tick:st.cd,a=fit(base,R);w.pat=a.pat;w.vpat=a.vpat;w.multi=a.m;w.iv=Math.max(1,Math.round(16/a.pat.size));
   if(t==='turret'){const HT=PT[LK].hat,b=fit(st.rate,!nw?PATS39.hat:HT[Math.min(ln,HT.length-1)]);w.pat2=b.pat;w.vpat2=nw?b.vpat:null;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
-  else w.comp=a.n/a.cnt;}
+  else w.comp=a.n/a.cnt;
+  setVl(w);}
 const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   start(){if(!AC||this.on)return;this.on=true;this.last=null;this.sched=Math.floor(this.pos);this.timer=setInterval(()=>this.sync(),20);this.want();},
   stop(){this.on=false;clearInterval(this.timer);},
@@ -1124,6 +1286,7 @@ const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
     if(this.tr){const o=this.tr;o.g.gain.setTargetAtTime(.0001,at,.3);try{o.src.stop(at+2);}catch(e){}}
     this.tr={name,src,g,bpm:T.bpm,T0:at,p0};this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);
     for(const w of P.weapons)if(w.st)plan(w);
+    if(synDlyT)synDlyT.delayTime.setValueAtTime(3*15/T.bpm,at);synPrepare();
     const keep=name==='m_menu'?['m_menu','m_run']:['m_run','m_boss'];for(const k in SND.trk)if(!keep.includes(k))delete SND.trk[k];for(const k of keep)sndTrack(k);},
   retrack(){const o=this.tr;if(!o)return;this.tr={...o,name:''};this.want();},   // restart the loop (a new music offset)
   chord(st){return PROG[this.mode==='boss'?'boss':'night'][Math.floor(st/16)%4];},
@@ -1819,6 +1982,7 @@ function recompute(){
   const c=tagCounts();for(const t in SETS)for(const[need,,fn]of SETS[t])if((c[t]||0)>=need)fn(S);
   if(P.hp>S.maxHp)P.hp=S.maxHp;
   assignLanes();for(const w of P.weapons)if(w.st)plan(w);
+  synPrepare();
 }
 function calcW(w){const st=Object.assign({},w.def.base);if(w.def.super){w.lvl=1;st.dmg*=2;}else for(let i=0;i<w.lvl-1;i++)w.def.ups[i][1](st);w.st=st;plan(w);}
 function addWeapon(id){
@@ -2413,7 +2577,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='4.0';
+const GAME_VER='4.1';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2617,20 +2781,20 @@ function devHtml(){if(!devOn())return '';
 function devGive(id){const w=P.weapons.find(x=>x.id===id);if(w){if(!w.def.super&&w.lvl<MAXL){w.lvl++;calcW(w);}}else addWeapon(id);recompute();hudBuild();sfx('pick');}
 // ---------- v4.0 sound A/B for the user's ears ----------
 function abApply(){if(G.state==='play'||G.state==='pause'||G.state==='levelup')recompute();applyVolumes();updAb();}
-function updAb(){const b=$('#abBtn');if(!b)return;b.hidden=!devOn();if(b.hidden)return;const B=save.abBlind;b.textContent=B?String(B.cur):(AB(save.abK||'pats')?'B':'A');}
+function updAb(){const b=$('#abBtn');if(!b)return;b.hidden=!devOn();if(b.hidden)return;const B=save.abBlind;b.textContent=B?String(B.cur):(AB(save.abK||'voice')?'B':'A');}
 function abFlip(){if(!devOn())return;const B=save.abBlind;
   if(B){B.cur=B.cur===1?2:1;toast('Слепой тест «'+AB_T[B.k]+'»: вариант '+B.cur);}
-  else{const k=save.abK||'pats';save.ab=save.ab||{};save.ab[k]=AB(k)?0:1;toast(AB_T[k]+': '+(AB(k)?'B':'A')+', '+AB_N[k][AB(k)]);}
+  else{const k=save.abK||'voice';save.ab=save.ab||{};save.ab[k]=AB(k)?0:1;toast(AB_T[k]+': '+(AB(k)?'B':'A')+', '+AB_N[k][AB(k)]);}
   persist();abApply();}
 function abHtml(){const seg=(act,k,opts,cur)=>'<div class="seg">'+opts.map(([v,l])=>'<button class="'+(cur===v?'on':'')+'" data-act="'+act+'"'+(k?' data-k="'+k+'"':'')+' data-v="'+v+'">'+l+'</button>').join('')+'</div>';
   const B=save.abBlind,row=(l,h)=>'<div class="srow"><span>'+l+'</span>'+h+'</div>',ab=(k,l,o)=>row(l,seg('abset',k,o,B&&B.k===k?null:AB(k)));
   const T=save.abTally||{},tl=Object.keys(T).map(k=>AB_T[k]+': B '+T[k][1]+', A '+T[k][0]).join(' · ');
   const dur=Object.keys(SND.dur).map(k=>k.slice(2)+' '+SND.dur[k].toFixed(4)+' с').join(' · ')||'ещё не загружены';
-  const K3=[['base','Основа'],['pats','Партии'],['snare','Малый']];
+  const K3=[['voice','Звуки'],['soft','Подложка'],['pats','Партии'],['base','Основа']];
   return '<section class="plate dev"><h2 class="ptitle">Звук: сравнение A/B</h2><p class="abhint">A — как в версии 3.9, B — новое. Кнопка A/B вверху экрана (на ПК клавиша B) переключает выбранное сравнение прямо в забеге. Слушайте по 15–30 секунд.</p><div class="srows">'+
-    ab('base','Основа: лимиты звуков, запас',[[0,'A'],[1,'B']])+ab('pats','Партии оружия',[[0,'A'],[1,'B']])+
+    ab('base','Основа: лимиты звуков, запас',[[0,'A'],[1,'B']])+ab('pats','Партии оружия',[[0,'A'],[1,'B']])+ab('voice','Звуки оружия',[[0,'Записи (4.0)'],[1,'Синтезаторы (4.1)']])+ab('soft','Трек в забеге',[[0,'Как раньше'],[1,'Мягче, подложка']])+
     ab('snare','Малый (револьвер, арбалет)',[[0,'На 2 и 4'],[1,'Только на 4']])+ab('spot','Новое оружие ярче 2 такта',[[0,'Выкл'],[1,'Вкл']])+
-    row('Кнопка A/B переключает',seg('abkey','',K3,save.abK||'pats'))+
+    row('Кнопка A/B переключает',seg('abkey','',K3,save.abK||'voice'))+
     (B?row('Слепой тест «'+AB_T[B.k]+'»: сейчас вариант '+B.cur+'. Какой лучше?',seg('abvote','',[[1,'1 лучше'],[2,'2 лучше'],[0,'Отмена']],null))
       :row('Слепой тест: игра прячет, где A и где B',seg('abblind','',K3,null)))+
     (save.abLast?row(save.abLast,''):'')+(tl?row('Итог слепых тестов: '+tl,''):'')+
@@ -3155,7 +3319,7 @@ window.NH={look:o=>{G.lookCam=o||null;},hero:id=>{P.hero=id;setHero(id);},models
   openChest,ab:(k,v)=>{if(v!==undefined){save.ab=save.ab||{};save.ab[k]=v;abApply();}return AB(k);},
   lanes:()=>P.weapons.map(w=>{const a=x=>x?[...x].sort((p,q)=>p-q):null;return {id:w.id,role:ROLE[w.id]||'perc',lane:w.lane,own:w.own,alt:w.alt,spot:w.spotBars,lvl:w.lvl,comp:+(w.comp||0).toFixed(4),multi:w.multi,pat:a(w.pat),vpat:a(w.vpat),pat2:a(w.pat2),vpat2:a(w.vpat2)};}),
   aud:()=>({LA:music.LA,drops:music.drops||0,pools:{wpn:POOLS.wpn.v.length,fx:POOLS.fx.v.length,ui:POOLS.ui.v.length},live:SND.live,lat:AC?(AC.outputLatency||AC.baseLatency||0):null,dur:SND.dur,tr:music.tr&&{name:music.tr.name,T0:music.tr.T0,p0:music.tr.p0,bpm:music.tr.bpm}}),
-  buses:()=>({AC,master,sfxBus,musBus,wpnBus}),wtrim:v=>{if(v!==undefined){WTRIM=v;applyVolumes();}return WTRIM;},audioState:()=>AC?AC.state:null,quiet:v=>{if(!outNode)return;try{outNode.disconnect();}catch(e){}if(!v)outNode.connect(AC.destination);},
+  buses:()=>({AC,master,sfxBus,musBus,wpnBus,synBus,musLP}),syn:()=>({SYN,SYNG,VOICE_OF,CHORDS,ready:Object.keys(SYN).filter(k=>SYN[k].ready)}),synPrepare,wtrim:v=>{if(v!==undefined){WTRIM=v;applyVolumes();}return WTRIM;},audioState:()=>AC?AC.state:null,quiet:v=>{if(!outNode)return;try{outNode.disconnect();}catch(e){}if(!v)outNode.connect(AC.destination);},
   snd:()=>({ok:SND.ok,keys:Object.keys(SND.clips).length,clips:Object.values(SND.clips).reduce((a,b)=>a+b.length,0),decoded:Object.keys(SND.trk).filter(k=>SND.trk[k].buf),cur:music.tr&&music.tr.name,bpm:music.tempo(),pos:+music.pos.toFixed(2),live:SND.live,mode:music.mode}),
   smp:(k,g)=>smp(k,0,g||1),audioTest:()=>{audioInit();const out={};for(const n of ['shot','nail','blast','slash','whoosh','zap','bell','fire','hit','kill','soul','coin','hurt','dash','level','pick','chest','fuse','bomb','dead','warn','boss','glass','click','card','reroll','set','lamp']){slast[n]=0;try{sfx(n);out[n]=1;}catch(e){out[n]=String(e);}}
     for(const m of ['menu','calm','hot','boss']){music.mode=m;try{for(let st=0;st<64;st++)music.play(st,AC.currentTime+st*.005);out[m]=1;}catch(e){out[m]=String(e);}}return {state:AC&&AC.state,out};},  lamps:()=>LAMPS,souls:()=>souls,coins:()=>coins,chests:()=>chests,pickups:()=>pickups,eprojs:()=>eprojs,fusionsReady,partnerOf,RECIPE,PASSIVES,META,metaCost,recompute,dropPickup,enemies:()=>enemies};
