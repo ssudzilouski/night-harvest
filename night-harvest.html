@@ -1061,8 +1061,11 @@ function unlockAudio(){
 }
 const UNLOCK_EVENTS=['pointerdown','pointerup','touchend','click','keydown'];
 for(const ev of UNLOCK_EVENTS)addEventListener(ev,unlockAudio,true);
-// when the tab comes back, wake the audio again (phones suspend it in the background)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC&&AC.state!=='running')AC.resume().catch(()=>{});});
+// a hidden page is silent (another tab, a minimized window, a locked phone); when it comes back the audio wakes up,
+// and if the browser refuses that without a tap, the next tap wakes it
+document.addEventListener('visibilitychange',()=>{if(!AC)return;
+  if(document.hidden){AC.suspend().catch(()=>{});if(silentEl)silentEl.pause();for(const ev of UNLOCK_EVENTS)addEventListener(ev,unlockAudio,true);}
+  else if(AC.state!=='running')AC.resume().catch(()=>{});});
 
 
 // ---------- three.js scene ----------
@@ -2226,7 +2229,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='3.1';
+const GAME_VER='3.2';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2909,7 +2912,7 @@ window.NH={look:o=>{G.lookCam=o||null;},hero:id=>{P.hero=id;setHero(id);},models
     const buf=new Float32Array(an.fftSize);let peak=0,sum=0,n=0;const t0=performance.now();while(performance.now()-t0<(ms||2500)){await new Promise(r=>setTimeout(r,40));an.getFloatTimeDomainData(buf);for(const x of buf){const v=Math.abs(x);if(v>peak)peak=v;sum+=x*x;n++;}}
     music.update=upd;master.disconnect(an);return {mode,state:AC.state,musGain:+sm.gain.value.toFixed(2),rmsDb:+(10*Math.log10(sum/n+1e-12)).toFixed(1),peak:+peak.toFixed(2)};},
   cam:()=>({fov:camera.fov,camD,view:{...VIEW},aspect:+camera.aspect.toFixed(3),W,H,pos:camera.position.toArray().map(v=>+v.toFixed(1))}),
-  openChest,audioTest:()=>{audioInit();const out={};for(const n of ['shot','nail','blast','slash','whoosh','zap','bell','fire','hit','kill','soul','coin','hurt','dash','level','pick','chest','fuse','bomb','dead','warn','boss','glass','click','card','reroll','set','lamp']){slast[n]=0;try{sfx(n);out[n]=1;}catch(e){out[n]=String(e);}}
+  openChest,audioState:()=>AC?AC.state:null,audioTest:()=>{audioInit();const out={};for(const n of ['shot','nail','blast','slash','whoosh','zap','bell','fire','hit','kill','soul','coin','hurt','dash','level','pick','chest','fuse','bomb','dead','warn','boss','glass','click','card','reroll','set','lamp']){slast[n]=0;try{sfx(n);out[n]=1;}catch(e){out[n]=String(e);}}
     for(const m of ['menu','calm','hot','boss']){music.mode=m;try{for(let st=0;st<64;st++)music.play(st,AC.currentTime+st*.005);out[m]=1;}catch(e){out[m]=String(e);}}return {state:AC&&AC.state,out};},  lamps:()=>LAMPS,souls:()=>souls,coins:()=>coins,chests:()=>chests,pickups:()=>pickups,eprojs:()=>eprojs,fusionsReady,partnerOf,RECIPE,PASSIVES,META,metaCost,recompute,dropPickup,enemies:()=>enemies};
 })();
 </script>
