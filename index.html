@@ -1115,7 +1115,12 @@ const SYNMK={
 // voices per (sound, loop) and levels per (weapon, loop); rendered mono at 32 kHz to keep memory low on phones
 const SYN={},SYNG={},SYNR=32000,synKey=(a,b)=>a+'@'+b;
 function synNeeds(ins,trk){const s=new Set();for(const ch of new Set(CHORDS[trk]))for(let i=0;i<16;i++)for(const n of [1,3,16])for(const [m] of synNotes(ins,0,ch,i,n,1,.15))s.add(m);return [...s];}
-async function synRender(ins,m,T){const oc=new OfflineAudioContext(1,Math.ceil((SYNP[ins].len||.8)*SYNR),SYNR);SYNMK[ins](oc,oc.destination,m,T);return await oc.startRendering();}
+async function synRender(ins,m,T){const oc=new OfflineAudioContext(1,Math.ceil((SYNP[ins].len||.8)*SYNR),SYNR);SYNMK[ins](oc,oc.destination,m,T);
+  const b=await oc.startRendering();b._on=SYNP[ins].pat==='half'?0:synOnset(b);return b;}   // the riser (half) is timed to land on the next downbeat by design
+// when a rendered voice is first heard: its 5 ms loudness reaches half of its peak in the first 0.6 s (at most 0.3 s)
+function synOnset(b){const d=b.getChannelData(0),w=Math.max(1,Math.round(b.sampleRate*.005)),n=Math.min(d.length,Math.round(b.sampleRate*.6)),env=[];let mx=0;
+  for(let i=0;i+w<=n;i+=w){let q=0;for(let j=i;j<i+w;j++)q+=d[j]*d[j];const v=Math.sqrt(q/w);env.push(v);if(v>mx)mx=v;}
+  const k=env.findIndex(v=>v>=mx*.5);return Math.min(.3,Math.max(0,k*w/b.sampleRate));}
 function synBuild(ins,trk){const k=synKey(ins,trk);if(SYN[k])return SYN[k].p;const bpm=SND.idx.music[trk].bpm,T={bpm,spb:15/bpm},S=SYN[k]={buf:{},ready:false,ins,trk};
   S.p=Promise.all(synNeeds(ins,trk).map(async m=>{try{S.buf[m]=await synRender(ins,m,T);}catch(e){}})).then(()=>{S.ready=true;});return S.p;}
 // a weapon's level: its part rendered off-line for 4 bars and set to the loudness the user heard in the lab
@@ -1129,8 +1134,8 @@ async function synLevel(w,trk){const ins=VOICE_OF[w.id],S=SYN[synKey(ins,trk)],s
   return lv>.002?Math.min(6,.05*Math.pow(10,SROLEDB[role]/20)/lv):.3;}   // safety: a failed render gets a moderate level
 // build the voices of the weapons in hand for the loop that plays; forget the sounds no weapon uses any more
 let synRun=null;
-function synPrepare(){if(!AC||!SND.ok||!SND.idx||!music.tr||!CHORDS[music.tr.name]||!AB('voice'))return;if(synRun)return synRun.then(()=>synPrepare());
-  const trk=music.tr.name,used=new Set(P.weapons.map(w=>VOICE_OF[w.id]));for(const k in SYN)if(!used.has(SYN[k].ins))delete SYN[k];
+function synPrepare(want){const trk=want||(music.tr&&music.tr.name);if(!AC||!SND.ok||!SND.idx||!trk||!CHORDS[trk]||!AB('voice'))return;if(synRun)return synRun.then(()=>synPrepare(want));
+  const used=new Set(P.weapons.map(w=>VOICE_OF[w.id]));for(const k in SYN)if(!used.has(SYN[k].ins))delete SYN[k];
   synRun=(async()=>{for(const w of P.weapons.slice()){const ins=VOICE_OF[w.id];if(!ins||!w.vl)continue;await synBuild(ins,trk);const k=synKey(w.id,trk);
     if(SYNG[k]===undefined){SYNG[k]=-1;try{SYNG[k]=await synLevel(w,trk);}catch(e){SYNG[k]=.3;}}}})().finally(()=>{synRun=null;});}
 // the weapon voices' own bus: a short room and the tempo echo (dotted eighth)
@@ -1148,13 +1153,15 @@ function synPlay(b,delay,gain,pan,rev,dly){if(!AC)return false;const PL=AB('base
   if(pan&&AC.createStereoPanner){p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}out.connect(synBus);const sends=[];
   if(rev){const r=AC.createGain();r.gain.value=rev;out.connect(r);r.connect(synRev);sends.push(r);}
   if(dly){const e=AC.createGain();e.gain.value=dly;out.connect(e);e.connect(synDly);sends.push(e);}
-  s.start(AC.currentTime+Math.max(0,delay));SND.live++;const rec={s,g};if(PL)PL.v.push(rec);
+  if(delay<0){const n=AC.currentTime;g.gain.setValueAtTime(0,n);g.gain.linearRampToValueAtTime(gain,n+.005);s.start(n,Math.min(-delay,b.duration*.5));}
+  else s.start(AC.currentTime+delay);   // too late to start early: skip into the sound
+  SND.live++;const rec={s,g};if(PL)PL.v.push(rec);
   s.onended=()=>{SND.live--;if(PL){const i=PL.v.indexOf(rec);if(i>=0)PL.v.splice(i,1);}try{g.disconnect();if(p)p.disconnect();sends.forEach(x=>x.disconnect());}catch(e){}};return true;}
 // one hit in the weapon's voice: null while the voice is not ready (the recorded clip plays instead)
 function synHit(w,d,s,second,accv,pan){const ins=VOICE_OF[w.id],tr=music.tr;if(!ins||!tr||!CHORDS[tr.name])return null;
   const S=SYN[synKey(ins,tr.name)],g=SYNG[synKey(w.id,tr.name)];if(!S||!S.ready||!(g>0))return null;
   const sm=((s%16)+16)%16,list=(second?w.vl2:w.vl)||[],i=Math.max(0,list.indexOf(sm)),chs=CHORDS[tr.name],ch=chs[music.lbAt(AC.currentTime+d,s)%chs.length],spb=15/tr.bpm;
-  let any=false;for(const [m,v,dl] of synNotes(ins,sm,ch,i,Math.max(1,list.length),accv,spb)){const b=S.buf[m];if(b)any=synPlay(b,d+dl,v*g,pan,SREV[ROLE[w.id]||'perc'],SYNP[ins].dly||0)||any;}
+  let any=false;for(const [m,v,dl] of synNotes(ins,sm,ch,i,Math.max(1,list.length),accv,spb)){const b=S.buf[m];if(b)any=synPlay(b,d+dl-(b._on||0),v*g,pan,SREV[ROLE[w.id]||'perc'],SYNP[ins].dly||0)||any;}   // started earlier by its attack
   return any;}
 
 // ---------- generative soundtrack ----------
@@ -1274,23 +1281,33 @@ function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=
   setVl(w);}
 const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
   start(){if(!AC||this.on)return;this.on=true;this.last=null;this.sched=Math.floor(this.pos);this.timer=setInterval(()=>this.sync(),20);this.want();},
-  stop(){this.on=false;clearInterval(this.timer);},
+  stop(){this.on=false;clearInterval(this.timer);this.cancelNext();},
   live(){return this.on&&!!AC&&AC.state==='running'&&!G.auto;},
   playing(){return this.live()&&save.music!==false&&save.musicVol>.001;},
   tempo(){if(this.tr)return this.tr.bpm;if(G.state==='menu'||G.state==='dead'||G.state==='board')return 96;return 100*clamp(S.atkSpd||1,1,1.4)*(G.rage>0?1.25:1);},   // BPM
   update(){let m='menu';if(G.state!=='menu'&&G.state!=='dead'&&G.state!=='board'){m='play';for(const e of enemies)if(e.boss&&!e.dead){m='boss';break;}}this.mode=m;this.want();},
   // the recorded loop for the current mode: start it on a new bar of the grid, crossfade from the old one
   want(){if(!SND.ok||!AC||!this.on||G.auto)return;const name=this.mode==='menu'?'m_menu':this.mode==='boss'?'m_boss':'m_run';
+    // v4.2: between the run and the boss loop the switch waits for the next bar line of the loop that plays, so the
+    // weapons' rhythm never jumps; a pending switch is undone if the old loop is wanted again before it starts
+    if(this.nextTr){if(this.nextTr.name===name)return;this.cancelNext();}
     if(this.tr&&this.tr.name===name)return;const T=sndTrack(name);if(!T)return;
-    const now=AC.currentTime,at=now+.06,p0=(Math.floor(this.pos/16)+1)*16,src=AC.createBufferSource(),g=AC.createGain();
-    const ofs=save.dev?(save.audOfs||0)/1000:0;src.buffer=T.buf;src.loop=true;src.loopStart=T.ls+ofs;src.loopEnd=T.le+ofs;g.gain.setValueAtTime(this.tr?.0001:1,at);if(this.tr)g.gain.exponentialRampToValueAtTime(1,at+.6);
+    const now=AC.currentTime,o=this.tr,onBar=!!(o&&o.name!=='m_menu'&&name!=='m_menu'&&AB('base')),src=AC.createBufferSource(),g=AC.createGain();
+    let at=now+.06,p0=(Math.floor(this.pos/16)+1)*16;
+    if(onBar){const bar=240/o.bpm,k=Math.ceil((now+this.LA+.03-o.T0)/bar);at=o.T0+k*bar;p0=o.p0+16*k;}
+    const ofs=save.dev?(save.audOfs||0)/1000:0;src.buffer=T.buf;src.loop=true;src.loopStart=T.ls+ofs;src.loopEnd=T.le+ofs;g.gain.setValueAtTime(o?.0001:1,at);if(o)g.gain.exponentialRampToValueAtTime(1,at+(onBar?.25:.6));
     src.connect(g);g.connect(musBus);src.start(at,T.ls+ofs);
-    if(this.tr){const o=this.tr;o.g.gain.setTargetAtTime(.0001,at,.3);try{o.src.stop(at+2);}catch(e){}}
-    this.tr={name,src,g,bpm:T.bpm,T0:at,p0};this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);
-    for(const w of P.weapons)if(w.st)plan(w);
-    if(synDlyT)synDlyT.delayTime.setValueAtTime(3*15/T.bpm,at);synPrepare();
+    const nt={name,src,g,bpm:T.bpm,T0:at,p0};
+    if(onBar){this.nextTr=nt;synPrepare(name);}   // the new loop's voices are built while the bar ends
+    else{if(o){o.g.gain.setTargetAtTime(.0001,at,.3);try{o.src.stop(at+2);}catch(e){}}
+      this.tr=nt;this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);this.retune();}
     const keep=name==='m_menu'?['m_menu','m_run']:['m_run','m_boss'];for(const k in SND.trk)if(!keep.includes(k))delete SND.trk[k];for(const k of keep)sndTrack(k);},
-  retrack(){const o=this.tr;if(!o)return;this.tr={...o,name:''};this.want();},   // restart the loop (a new music offset)
+  retrack(){const o=this.tr;if(!o)return;this.cancelNext();this.tr={...o,name:''};this.want();},
+  // the plans, the tempo echo and the voices follow the loop that now plays
+  retune(){for(const w of P.weapons)if(w.st)plan(w);if(synDlyT)synDlyT.delayTime.setValueAtTime(3*15/this.tr.bpm,Math.max(AC.currentTime,this.tr.T0));synPrepare();},
+  // the scheduler reached the new loop's first step: from here on the steps follow it; the old loop fades on that bar line
+  swapNext(){const n=this.nextTr,o=this.tr;this.nextTr=null;if(o){o.g.gain.setTargetAtTime(.0001,n.T0,.12);try{o.src.stop(n.T0+2);}catch(e){}}this.tr=n;this.retune();},
+  cancelNext(){const n=this.nextTr;this.nextTr=null;if(n){try{n.src.stop();}catch(e){}}},   // restart the loop (a new music offset)
   chord(st){return PROG[this.mode==='boss'?'boss':'night'][Math.floor(st/16)%4];},
   gain(w){return w.def.super?3.2+.12*w.lvl:1.25+.22*w.lvl;},   // a weapon gets louder with its level
   // move the beat with the audio clock and schedule the next ~0.12 s: base track and weapon notes
@@ -1303,7 +1320,8 @@ const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
     if(this.sched<Math.floor(this.pos)){const f=Math.floor(this.pos),lost=f-this.sched;this.drops=(this.drops||0)+lost;
       if(nb&&lost<=8)for(let x=this.sched+1;x<=f;x++)this.book(x);   // steps missed in a stall still hit, without sound
       this.sched=f;}
-    while(this.sched+1<=hz){const s=++this.sched;this.step(s,this.tr?this.tr.T0+(s-this.tr.p0)*spb:now+(s-this.pos)*spb,spb);}},
+    while(this.sched+1<=hz){const s=++this.sched;if(this.nextTr&&s>=this.nextTr.p0)this.swapNext();
+      const tr=this.tr,sp=tr?15/tr.bpm:spb;this.step(s,tr?tr.T0+(s-tr.p0)*sp:now+(s-this.pos)*spb,sp);}},
   pump(){this.sync();},
   step(s,t,spb){const d=Math.max(0,t-AC.currentTime),mus=save.music!==false&&save.musicVol>.001,fx=SND.ok&&save.sfx!==false;
     if(mus&&!this.tr)try{this.play(s,t);}catch(e){}
@@ -2579,7 +2597,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='4.1';
+const GAME_VER='4.2';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
