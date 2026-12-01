@@ -862,10 +862,11 @@ function audioInit(){
 // music and sound effects each have an on/off switch and a volume (settings); the music ducks under menus
 function applyVolumes(){if(!AC)return;const t=AC.currentTime;
   sfxBus.gain.setTargetAtTime(save.sfx===false?0:(SND.ok?.5:.6)*save.sfxVol,t,.03);wpnBus.gain.setTargetAtTime(AB('pats')?WTRIM:1,t,.03);
-  // v4.1: in a run the loop is a softer backing, so the weapons' parts stand out (the user's choice in the sound lab)
+  // v4.1: in a run the loop is a softer backing, so the weapons' parts stand out (the user's choice in the sound lab);
+  // v4.3 (user 01.12.2026: less muffled, a little more in front): x0.8 and a lowpass at 5 kHz instead of x0.6 and 1.6 kHz
   const soft=AB('soft')&&G.state!=='menu'&&G.state!=='dead'&&G.state!=='board';
-  musBus.gain.setTargetAtTime(save.music===false?0:(SND.ok?.85:.75)*save.musicVol*(G.state==='pause'||G.state==='levelup'||G.state==='reveal'?.4:1)*(soft?.6:1),t,.25);
-  if(musLP)musLP.frequency.setTargetAtTime(soft?1600:20000,t,.25);}
+  musBus.gain.setTargetAtTime(save.music===false?0:(SND.ok?.85:.75)*save.musicVol*(G.state==='pause'||G.state==='levelup'||G.state==='reveal'?.4:1)*(soft?.8:1),t,.25);
+  if(musLP)musLP.frequency.setTargetAtTime(soft?5000:20000,t,.25);}
 const sendRev=(g,amt,to)=>{if(amt){const s=AC.createGain();s.gain.value=amt;g.connect(s);s.connect(to===musBus?revMus:revIn);}};
 // one oscillator voice: o = {to, rev, attack, filt (lowpass Hz), ft (filter type), q, sweep (filter target), dist, vib}
 function tone(f,dur,type,vol,slide,delay,o){
@@ -931,8 +932,8 @@ function sfx(n){
 const SND={ok:false,started:0,clips:{},raw:null,idx:null,trk:{},live:0,dur:{}};
 // v4.0 (sound council, 30.11.2026): every audible change has an A/B switch in the dev panel; A is exactly v3.9.
 // Outside the dev mode the game always plays B. A blind test hides which variant is "1" and which is "2".
-const AB_DEF={base:1,pats:1,snare:0,spot:1,click:0,bars:0,voice:1,soft:1};
-const AB_T={base:'Основа',pats:'Партии',snare:'Малый',voice:'Звуки',soft:'Подложка'},AB_N={base:['как в 3.9','новая'],pats:['как в 3.9','новые'],snare:['на 2 и 4','только на 4'],voice:['записи 4.0','синтезаторы 4.1'],soft:['как раньше','мягче']};
+const AB_DEF={base:1,pats:1,snare:0,spot:1,click:0,bars:0,voice:1,soft:1,beat:1};
+const AB_T={base:'Основа',pats:'Партии',snare:'Малый',voice:'Звуки',soft:'Подложка',beat:'Ритм'},AB_N={base:['как в 3.9','новая'],pats:['как в 3.9','новые'],snare:['на 2 и 4','только на 4'],voice:['записи 4.0','синтезаторы 4.1'],soft:['как раньше','мягче'],beat:['между долями 4.0','в долю 4.3']};
 let WTRIM=1.15;   // B's weapon level, matched to A by measurement (two loadouts, 30.11.2026: B was 0.6-1.75 dB quieter), so loudness does not decide the test
 function AB(k){if(!save.dev)return AB_DEF[k];const B=save.abBlind;if(B&&B.k===k)return B.cur===1?B.m:1-B.m;const a=save.ab;return a&&a[k]!==undefined?a[k]:AB_DEF[k];}
 // separate voice pools, so the crowd's hits can no longer take the weapons' places; a full pool fades out its oldest voice
@@ -1254,7 +1255,23 @@ const PT={run:{
   hat:[{1:[6],2:[6,14],4:[2,6,10,14],8:GEN[8]},{2:[4,12],4:[0,4,8,12]}],
   perc:[{1:[11],2:[3,11]},{1:[6],2:[6,14]},{1:[13],2:[5,13]}]}};
 PT.boss.snare=PT.run.snare;PT.boss.bell=PT.run.bell;PT.boss.pad=PT.run.pad;
-const SN12={1:[12],2:[12,15],3:[7,12,15],4:[7,9,12,15]};   // A/B: the first snare only on beat 4, plus ghosts
+const SN12={1:[12],2:[12,15],3:[7,12,15],4:[7,9,12,15]};
+// v4.3 "в долю" (A/B key beat): the weapons play WITH the loop's beat, on the beats and the 8th notes only (hats may
+// run 16ths when they fire 12-16 times a bar). The first kick weapon doubles the run loop's own kick (0, 8, 10).
+const PTB={run:{
+  kick:[{1:[0],2:[0,8],3:[0,8,10],4:[0,6,8,10]},{1:[14],2:[6,14],3:[2,6,14],4:[2,6,12,14]}],
+  snare:[{1:[12],2:[4,12],3:[4,12,14],4:[4,10,12,14]},{1:[14],2:[6,14],3:[6,10,14],4:[2,6,10,14]}],
+  hat:[{1:[6],2:[6,14],4:[2,6,10,14],8:GEN[8],12:GEN[12],16:GEN[16]},{2:[4,12],4:[0,4,8,12]}],
+  perc:[{1:[6],2:[6,14],3:[2,6,14],4:[2,6,10,14],6:[2,4,6,10,12,14],8:GEN[8]},{1:[10],2:[2,10],3:[2,8,10],4:[0,2,8,10]},{1:[12],2:[4,12],3:[4,8,12],4:[0,4,8,12]}],
+  bell:[{1:[0],2:[0,8]}],pad:[{1:[0],2:[0,8]}]},
+ boss:{kick:[{1:[0],2:[0,8],3:[0,4,8],4:[0,4,8,12]},{1:[14],2:[6,14],3:[2,6,14],4:[2,6,10,14]}],
+  hat:[{1:[6],2:[6,14],4:[2,6,10,14],8:GEN[8]},{2:[4,12],4:[0,4,8,12]}],
+  perc:[{1:[6],2:[6,14]},{1:[10],2:[2,10]},{1:[12],2:[4,12]}]}};
+PTB.boss.snare=PTB.run.snare;PTB.boss.bell=PTB.run.bell;PTB.boss.pad=PTB.run.pad;
+const OWNB={perc:{1:[0],2:[0,8],3:[0,4,8],4:[0,4,8,12],6:[0,2,4,8,10,12],8:GEN[8]},
+  snare:{1:[0],2:[0,12],3:[0,4,12],4:[0,4,8,12]},hat:{2:[0,8],4:[0,4,8,12],8:GEN[8],12:GEN[12],16:GEN[16]}};
+// the silent extra shots of a fast weapon also fall on 8ths (3 a bar: on beats 1-3; 6 a bar: beats and their 8ths)
+const GENB={...GEN,3:[0,4,8],6:[0,2,4,8,10,12]};   // A/B: the first snare only on beat 4, plus ghosts
 // the downbeat owner when it is not a kick or a bell (at the start of a run: the starter weapon hits "on one")
 const OWN={perc:{1:[0],2:[0,8],3:[0,6,11],4:[0,3,8,11],6:[0,3,6,8,11,14],8:[0,3,5,7,8,11,13,15]},
   snare:{1:[0],2:[0,12],3:[0,4,12],4:[0,4,12,15]},hat:{2:[0,8],4:[0,6,10,14],8:GEN[8],12:GEN[12],16:GEN[16]}};
@@ -1267,16 +1284,16 @@ function assignLanes(){const by={},ws=P.weapons.slice().sort((a,b)=>a.uid-b.uid)
 const DENS=[1,2,3,4,6,8,12,16];
 const IVS=[1,2,3,4,6,8,12,16,24,32,48,64];
 function plan(w){const st=w.st,t=w.def.type,STP=music.tr?15/music.tr.bpm:.15,hx=music.tr?(S.atkSpd||1):Math.max(1,(S.atkSpd||1)/1.4),role=ROLE[w.id]||'perc',nw=AB('pats');
-  const LK=music.tr&&music.tr.name==='m_boss'?'boss':'run',LT=PT[LK][role]||PT.run.perc,ln=Math.min(w.lane||0,LT.length-1);
-  let R=!nw?PATS39[role]:w.own&&OWN[role]?OWN[role]:LT[ln];if(nw&&role==='snare'&&!w.own&&ln===0&&AB('snare'))R=SN12;
+  const LK=music.tr&&music.tr.name==='m_boss'?'boss':'run',bt=AB('beat'),PX=bt?PTB:PT,OX=bt?OWNB:OWN,GX=bt?GENB:GEN,LT=PX[LK][role]||PX.run.perc,ln=Math.min(w.lane||0,LT.length-1);
+  let R=!nw?PATS39[role]:w.own&&OX[role]?OX[role]:LT[ln];if(nw&&role==='snare'&&!w.own&&ln===0&&AB('snare'))R=SN12;
   w.iv2=0;w.multi=1;w.pat2=null;w.vpat=null;w.vpat2=null;w.off=0;
   const keys=Object.keys(R).map(Number),fit=(sec,RR)=>{const n=16*STP*hx/sec,ks=Object.keys(RR).map(Number);let k=16,m=1;
     if(n>16)m=Math.min(3,Math.max(1,Math.round(n/16)));else{let bd=1e9;for(const v of DENS){const dd=Math.abs(Math.log(v/n));if(dd<bd){bd=dd;k=v;}}}
-    const low=ks.filter(v=>v<=k),kv=low.length?Math.max(...low):Math.min(...ks),pat=RR[k]||[...new Set([...(RR[kv]||[]),...GEN[k]])].slice(0,k);   // the role's own steps always among the hits
+    const low=ks.filter(v=>v<=k),kv=low.length?Math.max(...low):Math.min(...ks),pat=RR[k]||[...new Set([...(RR[kv]||[]),...(nw?GX:GEN)[k]])].slice(0,k);   // the role's own steps always among the hits
     return {pat:new Set(pat),vpat:RR[kv]!==pat?new Set(RR[kv]):null,cnt:pat.length*m,m,n};};
   if(t==='orbit'){w.iv=0;w.comp=1;w.pat=null;w.vpat=new Set(R[Math.min(...keys)]);setVl(w);return;}   // orbiting weapons hit on their own; they only play their part
   const base=t==='aura'||t==='beam'?st.tick:st.cd,a=fit(base,R);w.pat=a.pat;w.vpat=a.vpat;w.multi=a.m;w.iv=Math.max(1,Math.round(16/a.pat.size));
-  if(t==='turret'){const HT=PT[LK].hat,b=fit(st.rate,!nw?PATS39.hat:HT[Math.min(ln,HT.length-1)]);w.pat2=b.pat;w.vpat2=nw?b.vpat:null;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
+  if(t==='turret'){const HT=PX[LK].hat,b=fit(st.rate,!nw?PATS39.hat:HT[Math.min(ln,HT.length-1)]);w.pat2=b.pat;w.vpat2=nw?b.vpat:null;w.iv2=1;w.multi=1;w.comp=b.n/b.cnt;}
   else w.comp=a.n/a.cnt;
   setVl(w);}
 const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
@@ -1300,13 +1317,20 @@ const music={on:false,timer:null,mode:'menu',pos:0,last:null,sched:0,LA:.12,
     const nt={name,src,g,bpm:T.bpm,T0:at,p0};
     if(onBar){this.nextTr=nt;synPrepare(name);}   // the new loop's voices are built while the bar ends
     else{if(o){o.g.gain.setTargetAtTime(.0001,at,.3);try{o.src.stop(at+2);}catch(e){}}
-      this.tr=nt;this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);this.retune();}
+      this.prevTr=null;this.tr=nt;this.pos=p0-(at-now)*T.bpm/15;this.last=null;this.sched=Math.floor(this.pos);this.retune();}
     const keep=name==='m_menu'?['m_menu','m_run']:['m_run','m_boss'];for(const k in SND.trk)if(!keep.includes(k))delete SND.trk[k];for(const k of keep)sndTrack(k);},
+  // v4.3: the grid step the player hears in the frame being drawn now: the output clock (getOutputTimestamp, which
+  // includes the device's output delay) read fresh, plus one frame until the picture is on screen. Falls back to
+  // currentTime minus the reported latency when the browser gives no usable timestamp.
+  heardPos(){const n=AC.currentTime;let h=n-Math.min(.25,AC.outputLatency||AC.baseLatency||0);
+    try{const ts=AC.getOutputTimestamp&&AC.getOutputTimestamp();if(ts&&ts.performanceTime>0){const x=ts.contextTime+(performance.now()-ts.performanceTime)/1000;if(x<=n+.02&&x>=n-.5)h=x;}}catch(e){}
+    const t=h+1/60,tr=this.prevTr&&this.tr&&t<this.tr.T0?this.prevTr:this.tr;
+    return tr?tr.p0+(t-tr.T0)*tr.bpm/15:this.pos-(n-h)*this.tempo()/15;},
   retrack(){const o=this.tr;if(!o)return;this.cancelNext();this.tr={...o,name:''};this.want();},
   // the plans, the tempo echo and the voices follow the loop that now plays
   retune(){for(const w of P.weapons)if(w.st)plan(w);if(synDlyT)synDlyT.delayTime.setValueAtTime(3*15/this.tr.bpm,Math.max(AC.currentTime,this.tr.T0));synPrepare();},
   // the scheduler reached the new loop's first step: from here on the steps follow it; the old loop fades on that bar line
-  swapNext(){const n=this.nextTr,o=this.tr;this.nextTr=null;if(o){o.g.gain.setTargetAtTime(.0001,n.T0,.12);try{o.src.stop(n.T0+2);}catch(e){}}this.tr=n;this.retune();},
+  swapNext(){const n=this.nextTr,o=this.tr;this.nextTr=null;if(o){o.g.gain.setTargetAtTime(.0001,n.T0,.12);try{o.src.stop(n.T0+2);}catch(e){}}this.prevTr=o;this.tr=n;this.retune();},
   cancelNext(){const n=this.nextTr;this.nextTr=null;if(n){try{n.src.stop();}catch(e){}}},   // restart the loop (a new music offset)
   chord(st){return PROG[this.mode==='boss'?'boss':'night'][Math.floor(st/16)%4];},
   gain(w){return w.def.super?3.2+.12*w.lvl:1.25+.22*w.lvl;},   // a weapon gets louder with its level
@@ -2597,7 +2621,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='4.2';
+const GAME_VER='4.3';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -2801,20 +2825,20 @@ function devHtml(){if(!devOn())return '';
 function devGive(id){const w=P.weapons.find(x=>x.id===id);if(w){if(!w.def.super&&w.lvl<MAXL){w.lvl++;calcW(w);}}else addWeapon(id);recompute();hudBuild();sfx('pick');}
 // ---------- v4.0 sound A/B for the user's ears ----------
 function abApply(){if(G.state==='play'||G.state==='pause'||G.state==='levelup')recompute();applyVolumes();updAb();}
-function updAb(){const b=$('#abBtn');if(!b)return;b.hidden=!devOn();if(b.hidden)return;const B=save.abBlind;b.textContent=B?String(B.cur):(AB(save.abK||'voice')?'B':'A');}
+function updAb(){const b=$('#abBtn');if(!b)return;b.hidden=!devOn();if(b.hidden)return;const B=save.abBlind;b.textContent=B?String(B.cur):(AB(save.abK||'beat')?'B':'A');}
 function abFlip(){if(!devOn())return;const B=save.abBlind;
   if(B){B.cur=B.cur===1?2:1;toast('Слепой тест «'+AB_T[B.k]+'»: вариант '+B.cur);}
-  else{const k=save.abK||'voice';save.ab=save.ab||{};save.ab[k]=AB(k)?0:1;toast(AB_T[k]+': '+(AB(k)?'B':'A')+', '+AB_N[k][AB(k)]);}
+  else{const k=save.abK||'beat';save.ab=save.ab||{};save.ab[k]=AB(k)?0:1;toast(AB_T[k]+': '+(AB(k)?'B':'A')+', '+AB_N[k][AB(k)]);}
   persist();abApply();}
 function abHtml(){const seg=(act,k,opts,cur)=>'<div class="seg">'+opts.map(([v,l])=>'<button class="'+(cur===v?'on':'')+'" data-act="'+act+'"'+(k?' data-k="'+k+'"':'')+' data-v="'+v+'">'+l+'</button>').join('')+'</div>';
   const B=save.abBlind,row=(l,h)=>'<div class="srow"><span>'+l+'</span>'+h+'</div>',ab=(k,l,o)=>row(l,seg('abset',k,o,B&&B.k===k?null:AB(k)));
   const T=save.abTally||{},tl=Object.keys(T).map(k=>AB_T[k]+': B '+T[k][1]+', A '+T[k][0]).join(' · ');
   const dur=Object.keys(SND.dur).map(k=>k.slice(2)+' '+SND.dur[k].toFixed(4)+' с').join(' · ')||'ещё не загружены';
-  const K3=[['voice','Звуки'],['soft','Подложка'],['pats','Партии'],['base','Основа']];
+  const K3=[['beat','Ритм'],['voice','Звуки'],['soft','Подложка'],['pats','Партии'],['base','Основа']];
   return '<section class="plate dev"><h2 class="ptitle">Звук: сравнение A/B</h2><p class="abhint">A — как в версии 3.9, B — новое. Кнопка A/B вверху экрана (на ПК клавиша B) переключает выбранное сравнение прямо в забеге. Слушайте по 15–30 секунд.</p><div class="srows">'+
-    ab('base','Основа: лимиты звуков, запас',[[0,'A'],[1,'B']])+ab('pats','Партии оружия',[[0,'A'],[1,'B']])+ab('voice','Звуки оружия',[[0,'Записи (4.0)'],[1,'Синтезаторы (4.1)']])+ab('soft','Трек в забеге',[[0,'Как раньше'],[1,'Мягче, подложка']])+
+    ab('base','Основа: лимиты звуков, запас',[[0,'A'],[1,'B']])+ab('pats','Партии оружия',[[0,'A'],[1,'B']])+ab('beat','Ритм оружия',[[0,'Между долями (4.0)'],[1,'В долю (4.3)']])+ab('voice','Звуки оружия',[[0,'Записи (4.0)'],[1,'Синтезаторы (4.1)']])+ab('soft','Трек в забеге',[[0,'Как раньше'],[1,'Мягче, подложка']])+
     ab('snare','Малый (револьвер, арбалет)',[[0,'На 2 и 4'],[1,'Только на 4']])+ab('spot','Новое оружие ярче 2 такта',[[0,'Выкл'],[1,'Вкл']])+
-    row('Кнопка A/B переключает',seg('abkey','',K3,save.abK||'voice'))+
+    row('Кнопка A/B переключает',seg('abkey','',K3,save.abK||'beat'))+
     (B?row('Слепой тест «'+AB_T[B.k]+'»: сейчас вариант '+B.cur+'. Какой лучше?',seg('abvote','',[[1,'1 лучше'],[2,'2 лучше'],[0,'Отмена']],null))
       :row('Слепой тест: игра прячет, где A и где B',seg('abblind','',K3,null)))+
     (save.abLast?row(save.abLast,''):'')+(tl?row('Итог слепых тестов: '+tl,''):'')+
@@ -3022,7 +3046,7 @@ function update(dt){
   // played) by music.step just ahead of time; without audio (balance runs, no sound yet) the clock follows game time.
   {const live=music.live();if(!live)music.pos+=dt*music.tempo()/15;
    // v4.0: hits, flashes and the downbeat ring follow the step the player HEARS (the audio output comes a little later)
-   const vp=live&&AB('base')?music.pos-Math.min(.25,AC.outputLatency||AC.baseLatency||0)*music.tempo()/15:music.pos;
+   const vp=live&&AB('base')?music.heardPos():music.pos;
    const cur=Math.floor(vp);if(G.lastStep===undefined||cur-G.lastStep>4)G.lastStep=cur-1;
    for(const w of P.weapons){w.fireN=0;w.fire2N=0;if(!w.iv)continue;
      for(let s=G.lastStep+1;s<=cur;s++){
