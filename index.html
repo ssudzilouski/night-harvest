@@ -1705,7 +1705,12 @@ const EDEF={
     {geo:merge([part(B(.2,.8,.2),0x2a2438,0,-.33,0),part(B(.08,.08,2.4),0x6b4526,0,-.72,.3),part(B(1,.26,.07),0xcfd6e2,.5,-.72,1.45)]),px:.55,py:1.4,rest:-1.2,amp:.35,ph:Math.PI}]},
 };
 const ERIG={};
+// v4.5: the light (phone) versions of the crowd sit next to the full ones; crowdLod() swaps the geometry
+let LOD=false;
+function crowdLod(on){on=!!on;if(on===LOD)return;LOD=on;for(const k in ERIG)for(const p of ERIG[k].parts){if(!p.gLite)continue;
+  p.mesh.geometry=on?p.gLite:p.gFull;if(p.out)p.out.geometry=smoothNormals(p.mesh.geometry);}}
 for(const k in EDEF){const d=EDEF[k],src=modelParts('enemy_'+k)||d.parts;ERIG[k]={cap:d.cap,parts:src.map(p=>({mesh:inst(p.geo,p.blender?MATB:MAT,d.cap,true),px:p.px||0,py:p.py||0,pz:p.pz||0,axis:p.axis||'x',amp:p.amp||0,ph:p.ph||0,rest:p.rest||0,mir:p.mir||1,simple:!p.amp&&!p.rest&&!p.px&&!p.py&&!p.pz}))};}
+for(const k in ERIG){const lt=modelParts('enemy_'+k+'_lite'),ps=ERIG[k].parts;if(lt&&lt.length===ps.length)ps.forEach((p,j)=>{p.gFull=p.mesh.geometry;p.gLite=lt[j].geo;});}
 const HURT={zombie:tr('зомби'),wisp:tr('огоньки'),brute:tr('громилы'),spitter:tr('плевуны'),bat:tr('летучие мыши'),skeleton:tr('скелеты'),reaper:tr('жнец'),shot:tr('плевки и залпы'),elite:tr('элитные враги'),boss:tr('босс')};
 const KCOL={zombie:0x8ecb6d,wisp:0xb57bff,brute:0xc97a5e,spitter:0x3fae9c,bat:0x7d4fd6,skeleton:0xf2eedc,reaper:0x5cf2d6};
 
@@ -1879,7 +1884,7 @@ function outline(mesh,w){const g=smoothNormals(mesh.geometry);
   if(mesh.isInstancedMesh){const o=new THREE.InstancedMesh(g,outMat(w),1);o.instanceMatrix=mesh.instanceMatrix;o.count=0;o.frustumCulled=false;scene.add(o);OUTS.push([mesh,o]);return o;}
   const o=new THREE.Mesh(g,outMat(w));mesh.add(o);return o;}
 function syncOutlines(){const noCrowd=save.saver||GOV.lvl>=3;for(const [m,o] of OUTS)o.count=o.crowd&&noCrowd?0:m.count;}
-for(const k in ERIG)for(const p of ERIG[k].parts)outline(p.mesh,.05).crowd=1;
+for(const k in ERIG)for(const p of ERIG[k].parts){p.out=outline(p.mesh,.05);p.out.crowd=1;}
 outline(soulMesh,.05);outline(coinMesh,.07);   // coins too (v3.8): the coin is thin, so its rim comes out about as wide as the gems   // a thin dark rim makes the soul gems stand out from the teal grass and stones (v3.7)
 for(const [m,w] of [[ghostMesh,.05],[turretMesh,.05],[mineMesh,.04],[skullMesh,.07],[bladeMesh,.05],[boomMesh,.05],[scytheMesh,.05]])outline(m,w);
 const RING_GEO=new THREE.RingGeometry(.86,1,48).rotateX(-Math.PI/2);
@@ -2621,7 +2626,7 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
 const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
-const GAME_VER='4.4';
+const GAME_VER='4.5';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
@@ -3170,7 +3175,11 @@ function sync(dt){
       if(p.simple)p.mesh.setMatrixAt(i,dummy.matrix);
       else{const a=p.rest+Math.sin(e.wp+p.ph)*p.amp;if(p.axis==='z')_ml.makeRotationZ(a*p.mir);else _ml.makeRotationX(a);_ml.setPosition(p.px,p.py,p.pz);_mo.multiplyMatrices(dummy.matrix,_ml);p.mesh.setMatrixAt(i,_mo);}
       p.mesh.setColorAt(i,col);}};
-  for(const e of enemies){const rig=ERIG[e.type],i=cnt[e.type];if(i>=rig.cap)continue;cnt[e.type]=i+1;
+  // v4.5: enemies off the screen are not drawn (the close-up cameras draw everything)
+  const wide=tpsOn()||G.vk>.01||G.intro||G.lookCam,vcx=P.x+(G.lx||0),vcz=P.z+(G.lz||0);
+  for(const e of enemies){const rig=ERIG[e.type],i=cnt[e.type];if(i>=rig.cap)continue;
+    if(!wide){const dx=e.x-vcx,dz=e.z-vcz,mg=3+2.5*e.s;if(dx>VIEW.x+mg||dx<-VIEW.x-mg||dz<-VIEW.up-mg||dz>VIEW.dn+mg+2*e.s)continue;}
+    cnt[e.type]=i+1;
     const still=frozen||e.stunT>0,sw=Math.sin(e.wp);
     let fy=e.type==='wisp'?.2+Math.sin(t*5+e.ph)*.16:e.type==='bat'?1.25+Math.sin(t*6+e.ph)*.25:Math.abs(sw)*.09*e.s;
     if(e.spawnT>0)fy-=1.6*e.s*Math.pow(e.spawnT/.5,1.5);   // climbing out of the ground
@@ -3337,6 +3346,7 @@ function applyGfx(){
   FXQ=q==='low'||save.saver||GOV.lvl>=3?.45:q==='mid'?(TOUCH?.7:.85):1;
   groundTex.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),q==='low'?2:q==='mid'?8:16);groundTex.needsUpdate=true;
   for(const l of FL)l.visible=q!=='low'&&!save.saver&&GOV.lvl<3;
+  crowdLod(q!=='high'||save.saver||GOV.lvl>=3);   // light crowd models below «Высокая»
   resize();
 }
 // v4.4: the frame cap (phones overheated: a 120 Hz screen got 120 frames a second) and the governor
@@ -3374,7 +3384,7 @@ window.NH={look:o=>{G.lookCam=o||null;},hero:id=>{P.hero=id;setHero(id);},models
   cam:()=>({fov:camera.fov,camD,view:{...VIEW},aspect:+camera.aspect.toFixed(3),W,H,pos:camera.position.toArray().map(v=>+v.toFixed(1))}),
   openChest,ab:(k,v)=>{if(v!==undefined){save.ab=save.ab||{};save.ab[k]=v;abApply();}return AB(k);},
   lanes:()=>P.weapons.map(w=>{const a=x=>x?[...x].sort((p,q)=>p-q):null;return {id:w.id,role:ROLE[w.id]||'perc',lane:w.lane,own:w.own,alt:w.alt,spot:w.spotBars,lvl:w.lvl,comp:+(w.comp||0).toFixed(4),multi:w.multi,pat:a(w.pat),vpat:a(w.vpat),pat2:a(w.pat2),vpat2:a(w.vpat2)};}),
-  gov:()=>({lvl:GOV.lvl,dpr,iv:frameIv(),saver:!!save.saver}),frameAt:t=>{const r=requestAnimationFrame;window.requestAnimationFrame=()=>0;try{frame(t);}finally{window.requestAnimationFrame=r;}},aud:()=>({LA:music.LA,drops:music.drops||0,pools:{wpn:POOLS.wpn.v.length,fx:POOLS.fx.v.length,ui:POOLS.ui.v.length},live:SND.live,lat:AC?(AC.outputLatency||AC.baseLatency||0):null,dur:SND.dur,tr:music.tr&&{name:music.tr.name,T0:music.tr.T0,p0:music.tr.p0,bpm:music.tr.bpm}}),
+  gov:()=>({lvl:GOV.lvl,dpr,iv:frameIv(),saver:!!save.saver,lod:LOD,gfx:save.gfx}),lod:on=>{crowdLod(on);return LOD;},frameAt:t=>{const r=requestAnimationFrame;window.requestAnimationFrame=()=>0;try{frame(t);}finally{window.requestAnimationFrame=r;}},aud:()=>({LA:music.LA,drops:music.drops||0,pools:{wpn:POOLS.wpn.v.length,fx:POOLS.fx.v.length,ui:POOLS.ui.v.length},live:SND.live,lat:AC?(AC.outputLatency||AC.baseLatency||0):null,dur:SND.dur,tr:music.tr&&{name:music.tr.name,T0:music.tr.T0,p0:music.tr.p0,bpm:music.tr.bpm}}),
   buses:()=>({AC,master,sfxBus,musBus,wpnBus,synBus,musLP}),syn:()=>({SYN,SYNG,VOICE_OF,CHORDS,ready:Object.keys(SYN).filter(k=>SYN[k].ready)}),synPrepare,wtrim:v=>{if(v!==undefined){WTRIM=v;applyVolumes();}return WTRIM;},audioState:()=>AC?AC.state:null,quiet:v=>{if(!outNode)return;try{outNode.disconnect();}catch(e){}if(!v)outNode.connect(AC.destination);},
   snd:()=>({ok:SND.ok,keys:Object.keys(SND.clips).length,clips:Object.values(SND.clips).reduce((a,b)=>a+b.length,0),decoded:Object.keys(SND.trk).filter(k=>SND.trk[k].buf),cur:music.tr&&music.tr.name,bpm:music.tempo(),pos:+music.pos.toFixed(2),live:SND.live,mode:music.mode}),
   smp:(k,g)=>smp(k,0,g||1),audioTest:()=>{audioInit();const out={};for(const n of ['shot','nail','blast','slash','whoosh','zap','bell','fire','hit','kill','soul','coin','hurt','dash','level','pick','chest','fuse','bomb','dead','warn','boss','glass','click','card','reroll','set','lamp']){slast[n]=0;try{sfx(n);out[n]=1;}catch(e){out[n]=String(e);}}
