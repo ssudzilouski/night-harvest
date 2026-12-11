@@ -334,6 +334,9 @@ kbd{display:inline-block;min-width:20px;font:800 12px/1 var(--body);padding:4px 
 .tab{font:800 14px var(--body);padding:9px 16px;border-radius:12px;border:3px solid var(--edge);background:linear-gradient(180deg,#3a2c4a,#271e33);color:var(--ink2);cursor:pointer;box-shadow:0 4px 0 var(--edge);text-shadow:var(--ol-s)}
 .tab.on{background:linear-gradient(180deg,#4fd6bc,#147f6b);color:var(--ink)}
 .tab .ts{display:none}
+.tabs.locs{margin-top:-2px}.tabs.locs .tab{font-size:13px;padding:6px 12px;border-width:2.5px;box-shadow:0 3px 0 var(--edge);display:inline-flex;align-items:center;gap:7px}
+.ldot{width:11px;height:11px;border-radius:50%;border:2px solid var(--edge);flex:none}
+.lchip{display:inline-block;font:900 10px/1 var(--body);padding:3px 6px 2px;border-radius:6px;border:2px solid var(--edge);background:var(--lb);color:var(--lf);margin-right:6px;vertical-align:1px;text-transform:uppercase;letter-spacing:.02em}
 .blist{display:flex;flex-direction:column;gap:8px}
 .brow{border:3px solid var(--edge);border-radius:15px;background:linear-gradient(180deg,#34283f,#231b2c);box-shadow:0 4px 0 var(--edge)}
 .brow.me{background:linear-gradient(180deg,#235449,#14302a)}
@@ -2848,11 +2851,13 @@ function hudIcons(){   // the static HUD icons, once the icons exist
 // Nobody logs in: each browser gets a random player id, and the player types a name once.
 // No IP or device data is sent. The key below is Supabase's public "publishable" key: it can only
 // add runs and read them (row-level security on the server), so it is safe to ship in the page.
-const BOARD={url:'',key:''};
+const BOARD={url:'https://pczrainoavvjpgqokdpi.supabase.co',key:'sb_publishable_Ae7pZo_hExm1rsq-RMi56w_41Ev-mC3'};
 const GAME_VER='5.0-dev';
 const boardOn=()=>!!(BOARD.url&&BOARD.key);
 if(!save.pid)save.pid=(crypto.randomUUID?crypto.randomUUID():Array.from({length:32},()=>(Math.random()*16|0).toString(16)).join(''));
 if(!Array.isArray(save.outbox))save.outbox=[];
+// runs queued before v2 had the leaderboard (no location) never go out: the game told those players the board was off
+save.outbox=save.outbox.filter(r=>r&&r.loc);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const cleanNick=s=>String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,20);
 function bHead(extra){const h={apikey:BOARD.key,'Content-Type':'application/json'};if(!BOARD.key.startsWith('sb_'))h.Authorization='Bearer '+BOARD.key;return Object.assign(h,extra||{});}
@@ -2864,7 +2869,7 @@ function runRecord(){
   const dmg={};for(const id in G.log)if(WEAPONS[id])dmg[id]=Math.round(G.log[id]);
   return {pid:save.pid,nick:save.nick||'',hero:P.hero,start:G.startWeapon||null,secs:Math.floor(G.t),kills:G.kills,lvl:P.lvl,
     coins:Math.floor(G.coins)+Math.floor(G.t/15),meta:Object.values(save.meta).reduce((a,b)=>a+(b|0),0),died:!!G.died,
-    weapons:P.weapons.map(w=>({id:w.id,l:w.lvl,d:Math.round(G.log[w.id]||0)})),dmg,passives:Object.assign({},P.pas),sets,ver:GAME_VER};
+    weapons:P.weapons.map(w=>({id:w.id,l:w.lvl,d:Math.round(G.log[w.id]||0)})),dmg,passives:Object.assign({},P.pas),sets,ver:GAME_VER,loc:LV.id};
 }
 let flushing=false;
 async function flushRuns(){
@@ -2875,8 +2880,10 @@ async function flushRuns(){
   flushing=false;return ok?'sent':'fail';
 }
 async function myRank(){
-  const rows=await bGet('best_runs?select=pid&order=secs.desc,kills.desc&limit=1000');
-  const i=rows.findIndex(r=>r.pid===save.pid);return {place:i<0?null:i+1,total:rows.length};
+  const [rows,lrows]=await Promise.all([bGet('best_runs?select=pid&order=secs.desc,kills.desc&limit=1000'),
+    bGet(`best_runs_loc?select=pid&location=eq.${LV.id}&order=secs.desc,kills.desc&limit=1000`).catch(()=>null)]);
+  const i=rows.findIndex(r=>r.pid===save.pid),j=lrows?lrows.findIndex(r=>r.pid===save.pid):-1;
+  return {place:i<0?null:i+1,total:rows.length,lplace:j<0?null:j+1,ltotal:lrows?lrows.length:0};
 }
 // the line on the death screen under the stats
 async function boardStatus(){
@@ -2886,7 +2893,7 @@ async function boardStatus(){
   el.textContent=tr('Отправляю забег в рейтинг…');
   const st=await flushRuns();
   if(st==='fail'){el.textContent=tr('Не удалось отправить забег: нет связи. Он уйдёт в рейтинг после следующего забега.');return;}
-  try{const r=await myRank();el.innerHTML=r.place?`${tr('Ваш лучший забег — <b>{A}-е место</b> из {B} в общем рейтинге.',r.place,r.total)} <button class="link" data-act="board">${tr('Открыть рейтинг')}</button>`:(tr('Забег в рейтинге.')+' <button class="link" data-act="board">'+tr('Открыть рейтинг')+'</button>');}
+  try{const r=await myRank();el.innerHTML=r.place?`${tr('Ваш лучший забег — <b>{A}-е место</b> из {B} в общем рейтинге.',r.place,r.total)}${r.lplace?' '+tr('На локации «{A}» — <b>{B}-е место</b> из {C}.',LV.name,r.lplace,r.ltotal):''} <button class="link" data-act="board">${tr('Открыть рейтинг')}</button>`:(tr('Забег в рейтинге.')+' <button class="link" data-act="board">'+tr('Открыть рейтинг')+'</button>');}
   catch(e){el.innerHTML=(tr('Забег отправлен.')+' <button class="link" data-act="board">'+tr('Открыть рейтинг')+'</button>');}
 }
 const nickForm=txt=>`<span class="nickf"><span>${txt}</span><span class="nickrow"><input id="nick" maxlength="20" placeholder="${tr('Ник, не настоящее имя')}" value="${esc(save.nick||'')}" autocomplete="nickname" enterkeyhint="done"><button class="gb green" data-act="nick">${tr('Сохранить')}</button></span><span class="bsub">${tr('Имя видно всем, у кого есть ссылка на игру.')}</span></span>`;
@@ -2895,7 +2902,13 @@ function saveNick(){
   save.nick=v;persist();if($('#bstat'))boardStatus();else showBoard(boardTab);
 }
 // board screen: best run of every player, recent runs, weapons and set combos
-let boardTab='top';
+let boardTab='top',boardLoc='all';
+// v1 rows have no location: they were all played on the graveyard
+const runLoc=r=>(r&&r.loc&&LEVELS.some(l=>l.id===r.loc))?r.loc:LEVELS[0].id;
+const LOC_CHIP={graveyard:['#8f9fe0','#10121c'],desert:['#f0a35a','#2a160f']};
+const locChip=id=>{const l=LEVELS.find(x=>x.id===id)||LEVELS[0],c=LOC_CHIP[l.id]||['#cfd2ea','#10121c'];return `<span class="lchip" style="--lb:${c[0]};--lf:${c[1]}">${esc(l.name)}</span>`;};
+// PostgREST filter for the runs of one location (the first location also takes the old rows without one)
+const locQ=id=>id===LEVELS[0].id?`or=(loc.is.null,loc.eq.${id})`:`loc=eq.${id}`;
 const heroName=id=>HEROES[id]?HEROES[id].name:'?';
 const wIcon=w=>{const d=WEAPONS[w&&w.id];return d?`<span class="bw ${d.super?'sup':''}" title="${esc(d.name)}">${icoW(d.id)}<i>${d.super?'★'+(w.l|0):(w.l|0)}</i></span>`:'';};
 const setChips=s=>Object.keys(s||{}).filter(t=>TAGS[t]).map(t=>`<span class="chip" style="--tc:${TAGS[t].color}">${esc(TAGS[t].name)} ${s[t]|0}</span>`).join('');
@@ -2909,7 +2922,7 @@ function runDetails(r){
 }
 function runRow(r,place){
   const me=r.pid===save.pid;
-  return `<details class="brow ${me?'me':''}"><summary><span class="bpl">${place||''}</span><span class="bnm"><b>${esc(r.nick)}</b>${me?(' <em>'+tr('это вы')+'</em>'):''}<span class="bsub">${esc(heroName(r.hero))} ${tr('· ур.')} ${r.lvl|0} · 💀 ${fmtNum(r.kills|0)}</span></span><span class="bt">${fmtTime(r.secs|0)}</span><span class="bbuild">${(Array.isArray(r.weapons)?r.weapons:[]).map(wIcon).join('')}</span></summary>${runDetails(r)}</details>`;
+  return `<details class="brow ${me?'me':''}"><summary><span class="bpl">${place||''}</span><span class="bnm"><b>${esc(r.nick)}</b>${me?(' <em>'+tr('это вы')+'</em>'):''}<span class="bsub">${boardLoc==='all'?locChip(runLoc(r)):''}${esc(heroName(r.hero))} ${tr('· ур.')} ${r.lvl|0} · 💀 ${fmtNum(r.kills|0)}</span></span><span class="bt">${fmtTime(r.secs|0)}</span><span class="bbuild">${(Array.isArray(r.weapons)?r.weapons:[]).map(wIcon).join('')}</span></summary>${runDetails(r)}</details>`;
 }
 function weaponStats(rows){
   const ws={},combos={};
@@ -2929,20 +2942,21 @@ function weaponStats(rows){
 async function showBoard(tab){
   boardTab=tab||boardTab;G.state='board';hud.hidden=true;scr.hidden=false;
   const tabs=[['top',tr('Лучшие игроки'),tr('Лучшие')],['recent',tr('Последние забеги'),tr('Последние')],['weapons',tr('Оружие и связки'),tr('Оружие')]].map(([id,n,sn])=>`<button class="tab ${boardTab===id?'on':''}" data-act="btab" data-id="${id}"><span class="tl">${n}</span><span class="ts">${sn}</span></button>`).join('');
+  const locTabs=[['all',tr('Все локации'),'']].concat(LEVELS.map(l=>[l.id,l.name,(LOC_CHIP[l.id]||['#cfd2ea'])[0]])).map(([id,n,c])=>`<button class="tab ${boardLoc===id?'on':''}" data-act="bloc" data-id="${id}">${c?`<i class="ldot" style="background:${c}"></i>`:''}${esc(n)}</button>`).join('');
   showScreen(`<div class="wrap" style="max-width:900px"><div class="mtop"><div><h1 class="title gold">${tr('РЕЙТИНГ')}</h1><p class="sub">${tr('Общий для всех, у кого есть ссылка на игру. В топе лучший забег каждого игрока; нажмите на строку, чтобы увидеть сборку и урон.')}</p></div>
     <div class="mbtns"><button class="gb" data-act="menu">${BACK}${tr('Меню')}</button></div></div>
     <div class="bnick plate">${save.nick?`${tr('Вы играете как')} <b>${esc(save.nick)}</b>. <button class="link" data-act="nickedit">${tr('Сменить имя')}</button>`:nickForm(tr('Впишите имя, чтобы ваши забеги попадали в рейтинг.'))}</div>
-    <div class="tabs">${tabs}</div><div id="blist" class="blist"><p class="rec">${tr('Загружаю…')}</p></div>
+    <div class="tabs">${tabs}</div><div class="tabs locs">${locTabs}</div><div id="blist" class="blist"><p class="rec">${tr('Загружаю…')}</p></div>
     <div class="cta"><button class="gb green huge" data-act="start">${tr('В НОЧЬ')}</button></div></div>`);
   const out=$('#blist');
   if(!boardOn()){out.innerHTML=('<p class="rec">'+tr('Общий рейтинг ещё не подключён.')+'</p>');return;}
   flushRuns();
   try{
-    if(boardTab==='top'){const rows=await bGet('best_runs?select=*&order=secs.desc,kills.desc&limit=100');
+    if(boardTab==='top'){const rows=await bGet(boardLoc==='all'?'best_runs?select=*&order=secs.desc,kills.desc&limit=100':`best_runs_loc?select=*&location=eq.${boardLoc}&order=secs.desc,kills.desc&limit=100`);
       out.innerHTML=rows.length?rows.map((r,i)=>runRow(r,i+1)).join(''):('<p class="rec">'+tr('Пока никто не сыграл. Будьте первым.')+'</p>');}
-    else if(boardTab==='recent'){const rows=await bGet('runs?select=*&order=created_at.desc&limit=40');
+    else if(boardTab==='recent'){const rows=await bGet('runs?select=*'+(boardLoc==='all'?'':'&'+locQ(boardLoc))+'&order=created_at.desc&limit=40');
       out.innerHTML=rows.length?rows.map(r=>runRow(r,'')).join(''):('<p class="rec">'+tr('Пока никто не сыграл.')+'</p>');}
-    else{const rows=await bGet('runs?select=secs,weapons,dmg,sets&order=created_at.desc&limit=1000');out.innerHTML=weaponStats(rows);}
+    else{const rows=await bGet('runs?select=secs,weapons,dmg,sets'+(boardLoc==='all'?'':'&'+locQ(boardLoc))+'&order=created_at.desc&limit=1000');out.innerHTML=weaponStats(rows);}
   }catch(e){if(G.state==='board')out.innerHTML=('<p class="rec">'+tr('Рейтинг сейчас недоступен: нет связи с сервером. Попробуйте позже.')+'</p>');}
 }
 
@@ -3257,6 +3271,7 @@ scr.addEventListener('click',e=>{
   else if(a==='resume')resume();
   else if(a==='board')showBoard();
   else if(a==='btab')showBoard(b.dataset.id);
+  else if(a==='bloc'){boardLoc=b.dataset.id;showBoard();}
   else if(a==='nick')saveNick();
   else if(a==='nickedit'){const el=$('.bnick');if(el){el.innerHTML=nickForm(tr('Новое имя попадёт и в ваши прошлые забеги после следующей отправки.'));$('#nick').focus();}}
   else if(a==='quit')endRun(false);
